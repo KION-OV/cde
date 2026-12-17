@@ -78,11 +78,17 @@ $env:CDE_AI_MODEL = 'grat'
 $env:CDE_AI_PORT = '18473'
 ```
 
-Der Astra-Bereich der Weboberfläche zeigt das konfigurierte Modell. Zum Ändern den Dienst mit der eigenen Umgebung neu starten. Die Option `--grat` allein ändert die native Darstellung. Sie startet keinen Modellserver. Grat erhält eine strukturierte Anfrage mit deaktiviertem Denkmodus und höchstens 256 Ausgabetokens. Frage und vorgeschlagener Text sind bearbeitbar. Der Standardport für Grat ist 18473, für andere Modelle 11434.
+Der Astra-Bereich der Weboberfläche zeigt das konfigurierte Modell. Zum Ändern den Dienst mit der eigenen Umgebung neu starten. Die Option `--grat` allein ändert die native Darstellung. Sie startet keinen Modellserver. Grat erhält eine strukturierte Anfrage mit deaktiviertem Denkmodus und höchstens 384 Ausgabetokens. Frage und vorgeschlagener Text sind bearbeitbar. Der Standardport für Grat ist 18473, für andere Modelle 11434.
 
 Das Modell muss lokal über /v1/chat/completions erreichbar sein. Für den Containerbetrieb ein geprüftes lokales llama.cpp-Server-Image unter CDE_LLAMA_IMAGE und eine lokale GGUF-Datei mit absolutem Pfad unter CDE_GGUF festlegen. CDE_AI_MODEL ist der Modellalias. Beim Start als zweite Compose-Datei `-f compose.ki.yaml` angeben. Der Modellserver lauscht ausschließlich auf Loopback. Das Overlay lädt kein Modell herunter. Nur vertrauenswürdige lokale Modelle und Images ohne Weiterleitung verwenden.
 
 Astra erhält auf Anforderung die Frage, sichtbare Registerinformationen einschließlich Kommentaren und bei der Leitung die Firmenliste. Originaldateien, Journal, Aufträge und Anmeldegeheimnisse gehören nicht zum Modellkontext. Die lokale Prüfung kontrolliert die Auswahl, Zugänge und Freigaben nach dem Modellaufruf erneut. Die Leitung kann den Text korrigieren, die Auswahl im Verteiler bearbeiten und den Entwurf erneut prüfen. Andere interne Rollen können Vorschläge als Prüfkommentar einsetzen. Die Übernahme in die Eingabe lässt sich zurücknehmen. Freigabe und Bereitstellung bleiben getrennte Entscheidungen.
+
+### Freies Gespräch im Entwicklungszweig
+
+Bei konfiguriertem lokalem Modell in der rechten Leiste mit **Astra fragen** beginnen. Im Desktop dazu den Arbeitsbereich des Planregisters öffnen. Ein normaler Satz genügt. Beschreibe etwa, für welches Gewerk die gültigen Pläne vorbereitet werden sollen. Bei mehreren passenden Firmen die Rückfrage im selben Feld beantworten. Eine Korrektur kann sich auf die bisherige Auswahl beziehen. Das Gespräch bleibt im Arbeitsspeicher. Beim Projekt- oder Rollenwechsel wird es zurückgesetzt.
+
+Die Vorschau unterscheidet Rückfrage, Auskunft, Soll-Lieferung, Prüfkommentar und Verteiler. Verteilervorschläge prüft das Register erneut anhand der ausgewählten Firmen, aktuellen Revisionen und Rechte. Kommentarvorschläge sind an den ausgewählten Stand gebunden. Termine und Zuständigkeiten vor dem Speichern im Formular prüfen. Das Modell kennt keinen bürospezifischen Feiertagskalender. Ein Ausfall lässt die manuelle Facharbeit verfügbar. Die produktive Installation verwendet weiterhin den unter [Betrieb](../betrieb/README.md) beschriebenen Stand.
 
 ### Einzelprüfung mit Grat am 17. Dezember 2026
 

@@ -66,6 +66,7 @@ struct Suche {
     focus: Option<Id>,
 }
 pub struct App {
+    dialog: crate::gespraech::Dialog,
     ui: Workspace,
     menu: Menu,
     grat: bool,
@@ -129,6 +130,7 @@ impl App {
             ..Default::default()
         };
         Self {
+            dialog: Default::default(),
             ui: Workspace::new(c),
             menu,
             grat,
@@ -239,6 +241,7 @@ impl App {
             Seite::Modell
         };
         self.wahl = startziel(&p);
+        self.dialog = Default::default();
         self.plan = p;
         self.stand = Stand {
             fach: fach::Fach::neu(self.plan.bezug.beispiel),
@@ -318,6 +321,7 @@ impl App {
             },
             Datei::Entwurf => match entwurf::lesen(path, &self.plan) {
                 Ok(s) => {
+                    self.dialog = Default::default();
                     self.stand = s.clone();
                     self.gesichert = s;
                     self.historie.clear();
@@ -879,9 +883,13 @@ impl App {
             ui.label(RichText::new("Im Entwurf").font(sem(13.)).color(GUT));
             ui.label(txt(t));
         }
-        ui.label(txt(
-            "Vorschläge folgen lokalen Regeln. Kein KI-Dienst verbunden.",
-        ));
+        ui.label(txt("Die Vorschau oben folgt lokalen Regeln."));
+        if demo {
+            let alt = self.stand.clone();
+            if self.dialog.zeigen(ui, &mut self.stand.fach) {
+                self.merke(alt, "Astra · Formulareingabe");
+            }
+        }
         ui.separator();
         ui.add_space(3.);
         ui.label(bold("Eigene Notiz", 14.));

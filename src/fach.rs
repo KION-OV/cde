@@ -110,7 +110,41 @@ impl Fach {
             self.suche.clear()
         }
     }
-    fn id(&self) -> Option<usize> {
+    pub fn formular(&mut self, v: &serde_json::Value) -> bool {
+        match v["aktion"].as_str() {
+            Some("verteiler") if self.admin() => {
+                for (i, b) in self.r.plan.iter_mut().enumerate() {
+                    b.dabei = v["blaetter"]
+                        .as_array()
+                        .is_some_and(|x| x.iter().any(|id| id == i));
+                    b.ersatz = false;
+                }
+                for (i, f) in self.r.firmen.iter_mut().enumerate() {
+                    f.empfang = v["firmen"]
+                        .as_array()
+                        .is_some_and(|x| x.iter().any(|id| id == i));
+                }
+                self.text = v["text"].as_str().unwrap_or_default().into();
+                self.tab = 3;
+                self.v = None;
+            }
+            Some("lieferung") if self.admin() => {
+                let Ok(felder) = serde_json::from_value(v["felder"].clone()) else {
+                    return false;
+                };
+                self.neu = felder;
+                self.tab = 0;
+                self.info = "Soll-Lieferung anlegen öffnen und prüfen.".into();
+            }
+            Some("kommentar") if !self.ist_extern() && self.id().is_some_and(|j| v["j"] == j) => {
+                self.grund = v["text"].as_str().unwrap_or_default().into();
+                self.tab = 1;
+            }
+            _ => return false,
+        }
+        true
+    }
+    pub(crate) fn id(&self) -> Option<usize> {
         if !self.lesen(self.i) {
             return None;
         }

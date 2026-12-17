@@ -32,7 +32,7 @@ async function startLogin(){
  try{identity=await loginCall('/session')}catch{return}
  await projects(Number(location.hash.slice(1).split('/')[0])||0)
 }
-let snapshotRaw=null;let key='',project=0,z=0,p={},list=[],tab=0,selected=-1,revision=-1,admin=false,urls=[],ai=null,previous=null,dirty=false
+let dialogAI=[],generationAI=0,waitingAI=false;let snapshotRaw=null;let key='',project=0,z=0,p={},list=[],tab=0,selected=-1,revision=-1,admin=false,urls=[],ai=null,previous=null,dirty=false
 const pages=['Planregister','Prüfung','Projektrechte','Verteiler','Ausgaben','PLAN und SITE','Projektarchiv','Arbeitsdateien'],roles=['Projektleitung','Fachbüro','Prüfung','Freigabe','Baustelle','Extern'],events=['Versuch','Bereitgestellt','Abgerufen','Bestätigt']
 const blatt=()=>p.blaetter?.find(b=>b.id===selected),rev=()=>blatt()?.rev.find(r=>r.id===revision)
 function notice(t,bad=false){$('notice').textContent=t;$('notice').className=bad?'warn':'ok'}
@@ -60,11 +60,12 @@ if(online&&!admin&&!list.length){
  $('login').innerHTML='<h1>Keine Projektrolle</h1><p>Nach der Zuordnung bitte abmelden und erneut anmelden.</p><p style="overflow-wrap:anywhere">Deine KIONOV-Kennung<br>'+esc(identity.person)+'</p>'+await inbox()+btn('logout','Abmelden')
  return
 }
-$('login').hidden=true;$('wrap').style.display='';tab=0;selected=revision=-1;ai=previous=null
+$('login').hidden=true;$('wrap').style.display='';tab=0;selected=revision=-1;resetAI()
 await refresh()
 if(location.hash&&project&&$('link'))await act('link','')
 }
-async function refresh(){p=project?await api('sicht'):{};if(!blatt())selected=p.blaetter?.[0]?.id??-1;if(!rev())revision=blatt()?.rev.at(-1)?.id??-1;render()}
+function resetAI(){dialogAI=[];generationAI++;ai=previous=null;waitingAI=false}
+async function refresh(){const old=p;p=project?await api('sicht'):{};if(old.version!==p.version||old.id!==p.id)resetAI();if(!blatt())selected=p.blaetter?.[0]?.id??-1;if(!rev())revision=blatt()?.rev.at(-1)?.id??-1;render()}
 function render(){
 clear()
 $('bar').innerHTML='<select aria-label="Projekt" id="projects">'+list.map(([i,t])=>'<option value="'+i+'" '+(project===i?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select><input placeholder="Plan suchen · Strg+K" id="search" class="fill"><select id="purpose" aria-label="Zweck"><option>Ausführung</option><option>Fachprüfung</option></select>'+btn('reload','Neu laden')+(online?btn('account','Mein Zugang'):'')+btn('logout','Abmelden')
@@ -74,7 +75,7 @@ $('side').innerHTML=''
 if(!project||tab===8){$('main').innerHTML='<h1>Projekte</h1><section>'+field('name','Projektname')+btn('neu','Projekt anlegen','',true)+'</section><section><h2>Archiv als neues Projekt öffnen</h2>'+field('restore','Archivdatei','','file')+btn('restore','Geprüfte Kopie anlegen')+'</section>';return}
 const b=blatt(),r=rev()
 $('main').innerHTML='<small>'+esc(p.name)+' / '+esc($('purpose').value)+'</small><h1>'+pages[tab]+'</h1>'+[register,review,rights,draft,issues,exchange,archive,documents][tab]()
-$('side').innerHTML='<small>AUSWAHL</small><h2>'+esc(b?b.nr+' · '+b.titel:'Keine Auswahl')+'</h2><p>'+esc(r?'Revision '+r.label+' · '+r.datei:'')+'</p><small>'+esc(r?.hash)+'</small><p>'+esc(r?.quelle?.revision||'PLAN-Bezug offen')+'</p><hr><h2 class="accent">✧ Astra</h2><small>'+(p.ki?'Lokales KI-Modell · '+esc(p.modell)+' · Aufruf nur auf Wunsch':'Lokale Regeln · kein KI-Modell')+'</small><p>'+esc(admin?(p.entwurf?.offen.join(' · ')||'Auswahl und Berechtigungen im Verteiler prüfen.'):roles[p.rolle]+' · '+p.wer)+'</p>'+(admin?btn('tab','Verteiler vorbereiten',3):'')+(p.ki?'<p><textarea id="question" placeholder="Welche Unterlagen fehlen?"></textarea></p>'+btn('astra','Vorschlag erstellen')+'<div id="proposal"></div>':'')
+$('side').innerHTML='<small>AUSWAHL</small><h2>'+esc(b?b.nr+' · '+b.titel:'Keine Auswahl')+'</h2><p>'+esc(r?'Revision '+r.label+' · '+r.datei:'')+'</p><small>'+esc(r?.hash)+'</small><p>'+esc(r?.quelle?.revision||'PLAN-Bezug offen')+'</p><hr><h2 class="accent">✧ Astra</h2><small>'+(p.ki?'Lokales KI-Modell · '+esc(p.modell)+' · Aufruf nur auf Wunsch':'Lokale Regeln · kein KI-Modell')+'</small><p>'+esc(admin?(p.entwurf?.offen.join(' · ')||'Auswahl und Berechtigungen im Verteiler prüfen.'):roles[p.rolle]+' · '+p.wer)+'</p>'+(admin?btn('tab','Verteiler vorbereiten',3):'')+(p.ki?'<div id="chat"></div><p><textarea id="question" placeholder="Was möchtest du klären oder vorbereiten?"></textarea></p>'+btn('astra','Astra fragen')+btn('freshAI','Neues Gespräch')+'<div id="proposal"></div>':'')
 showAI()
 notice(p.wer+' · '+roles[p.rolle]+' · Projektversion '+p.version)
 }
@@ -115,7 +116,14 @@ let latest=new Map(p.docs.map(d=>[d.name,d]))
 return '<section><h2>Arbeitsordner · Projekt '+project+'</h2><p>Arbeitsdateien werden getrennt von freigegebenen Plänen geführt. Lokaler Ordner <b>Arbeit</b> · <a href="/sync.ps1" download="KIONOV-Sync.ps1">Windows-Synchronisation</a></p>'+(p.rolle<2?field('folder','Ordner oder Unterordner',blatt()?.ordner)+field('workfile','Datei','','file')+btn('work','Version hochladen','',true):'')+'</section>'+Array.from(latest.values(),d=>'<section><h3>'+esc(d.name)+'</h3><p>'+esc(d.wer)+' · '+stamp(d.zeit)+'</p>'+(d.hash?btn('download', 'Herunterladen',d.n)+(d.write?btn('syncMove','Umbenennen',d.n)+btn('trash','Archivieren',d.n):''):'Archiviert')+'<details><summary>Versionen</summary>'+p.docs.filter(x=>x.name===d.name&&x.hash).reverse().map(x=>'<p>'+stamp(x.zeit)+' · '+esc(x.wer)+' '+btn('download','Original',x.n)+(d.write&&d.n!==x.n?btn('recover','Als neue Version übernehmen',x.n):'')+'</p>').join('')+'</details></section>').join('')
 }
 function archive(){return '<section><h2>Projektabschluss</h2><p>Enthält alle Originale, Quellbezüge, Entscheidungen, Fragen und Belege. Zugangsschlüssel bleiben getrennt.</p>'+btn('archiv','Archiv sichern','',true)+'</section><section><h2>Verlauf</h2>'+p.journal.map(e=>'<p>'+stamp(e.zeit)+' · '+esc(p.firmen[e.wer]?.name)+' · '+esc(e.op)+'</p>').join('')+'</section>'}
-function showAI(){if(!$('proposal'))return;$('proposal').innerHTML=ai?'<p><b>'+esc(ai.werkzeug)+'</b></p><p>'+esc(ai.begruendung)+'</p><textarea id="correction">'+esc(ai.text)+'</textarea>'+(admin?'<p>'+ai.blaetter.map(i=>esc(p.blaetter.find(b=>b.id===i)?.nr)).join(', ')+' → '+ai.firmen.map(i=>esc(p.firmen[i]?.name)).join(', ')+'</p><p>Lokale Prüfung · '+ai.verwendbar+' verwendbar</p>'+ai.offen.map(t=>'<p class="warn">'+esc(t)+'</p>').join(''):'')+btn('apply','Als Eingabe übernehmen')+btn('adjust','Mit Korrektur neu vorschlagen')+btn('discard','Verwerfen'):''}
+function showAI(){
+ if(!$('proposal'))return
+ $('chat').innerHTML=dialogAI.map(d=>'<p><strong>Du</strong> · '+esc(d.frage)+'</p><p><strong>Astra</strong> · '+esc(d.antwort.text)+'</p>').join('')
+ const editable=ai&&['kommentar','lieferung','verteiler'].includes(ai.aktion)
+ $('proposal').innerHTML=ai?'<p><b>'+esc(ai.werkzeug)+'</b></p><p>'+esc(ai.begruendung)+'</p>'+
+ (ai.aktion==='verteiler'?'<p>'+esc(ai.plaene.join(', '))+' → '+esc(ai.an.join(', '))+'</p><p>Lokale Prüfung · '+ai.verwendbar+' verwendbar</p>'+ai.offen.map(t=>'<p class="warn">'+esc(t)+'</p>').join(''):'')+
+ (editable?(ai.felder?'<p>'+esc(ai.felder.join(' · '))+'</p>':'<textarea id="correction">'+esc(ai.text)+'</textarea>')+btn('apply','Als Eingabe übernehmen')+btn('discard','Verwerfen'):''):''
+}
 function blob(hex){let data=new Uint8Array(hex.length/2);for(let i=0;i<data.length;i++)data[i]=parseInt(hex.slice(2*i,2*i+2),16);return data}
 function url(data,type){let u=URL.createObjectURL(new Blob([data],{type}));urls.push(u);return u}
 function download(name,data,type='application/json',parent=null){const a=document.createElement('a');a.download=name.replace(/[\\/:*?"<>|]/g,'_');a.href=url(data,type);a.textContent=name;if(parent){parent.append(a,document.createElement('br'))}else a.click()}
@@ -258,24 +266,44 @@ download('manifest.json',x.manifest,'application/json',el);download('snapshot.js
 if(op==='frage')args={antwort:JSON.parse(await file('frage').text())}
 if(op==='antwort')args={i:k,text:text('a'+k)}
 if(op==='antwortdatei'){save('Antwort.json',p.fragen[k]);return}
-if(op==='astra'||op==='adjust'){
-const request={project,z,i,version:p.version}
-const question=op==='astra'?text('question'):JSON.stringify({anweisung:text('question'),korrektur:text('correction'),firmen:ai.firmen,blaetter:ai.blaetter})
-notice('Lokales Modell arbeitet …');const t=await api('astra',{text:question,i})
-if(request.project!==project||request.z!==z||request.i!==selected||request.version!==p.version)throw Error('Auswahl inzwischen geändert.')
-ai={...t,version:p.version,blaetter:Array.isArray(t.blaetter)?t.blaetter:[],firmen:Array.isArray(t.firmen)?t.firmen:[]};showAI();notice('Entwurf prüfen. Keine Änderung übernommen.');return}
+if(op==='freshAI'){resetAI();$('question').value='';showAI();return}
+if(op==='astra'){
+ if(waitingAI)return
+ const question=text('question').trim()
+ if(!question)throw Error('Bitte eine Frage oder Korrektur eingeben.')
+ const epoch=generationAI
+ waitingAI=true
+ try{
+  notice('Lokales Modell arbeitet …')
+  const history=dialogAI.slice(-4)
+  if($('correction')&&history.length)history[history.length-1]={...history.at(-1),korrektur:text('correction')}
+  const t=await api('astra',{text:question,i,j,dialog:history})
+  if(epoch!==generationAI||i!==selected||j!==revision)throw Error('Auswahl inzwischen geändert.')
+  dialogAI=[...history,{frage:question,antwort:t}].slice(-5)
+  ai={...t,version:p.version}
+  $('question').value='';showAI();notice('Keine Änderung übernommen.')
+ }finally{if(epoch===generationAI)waitingAI=false}
+ return
+}
 if(op==='discard'){ai=null;showAI();return}
 if(op==='apply'){
-if(ai.version!==p.version)throw Error('Vorschlag veraltet.')
-let t=text('correction')
-if(!admin){if(tab!==1||!$('comment'))throw Error('Erst Prüfung öffnen.');previous={comment:text('comment')};$('comment').value=t}
-else{
-if(tab!==3){if(!guard())return;tab=3;render()}
-previous={text:text('text'),alt:picked('alt'),empfang:picked('empfang'),dabei:picked('dabei')}
-$('text').value=t;for(const e of document.querySelectorAll('input[name=empfang],input[name=dabei],input[name=alt]'))e.checked=(e.name==='empfang'?ai.firmen:e.name==='alt'?[]:ai.blaetter).includes(+e.value)
+ if(ai.version!==p.version)throw Error('Vorschlag veraltet.')
+ const t=text('correction')
+ const target={kommentar:1,lieferung:0,verteiler:3}[ai.aktion]
+ if(target===1&&(ai.i!==selected||ai.j!==revision))throw Error('Bitte den ausgewählten Prüfstand erneut bestätigen.')
+ if(tab!==target){if(!guard())return;tab=target;render()}
+ const fields=target===0?['nr','titel','ordner','von','termin']:target===1?['comment']:['text']
+ previous={tab,values:fields.map(k=>[k,text(k)]),dirty,alt:picked('alt'),empfang:picked('empfang'),dabei:picked('dabei')}
+ fields.forEach((k,index)=>$(k).value=target===0?ai.felder[index]:t)
+ if(target===0)$('nr').closest('details').open=true
+ if(target===3)for(const e of document.querySelectorAll('input[name=empfang],input[name=dabei],input[name=alt]'))e.checked=(e.name==='empfang'?ai.firmen:e.name==='alt'?[]:ai.blaetter).includes(+e.value)
+ dirty=true;ai=null;showAI();$('proposal').innerHTML=btn('back','Eingabe zurücknehmen');return
 }
-dirty=true;$('proposal').insertAdjacentHTML('beforeend',btn('back','Eingabe zurücknehmen'));return}
-if(op==='back'&&previous){if(previous.comment!=null)$('comment').value=previous.comment;else{$('text').value=previous.text;for(const e of document.querySelectorAll('input[name=empfang],input[name=dabei],input[name=alt]'))e.checked=previous[e.name].includes(+e.value)}previous=null;showAI();return}
+if(op==='back'&&previous&&previous.tab===tab){
+ for(const [k,v] of previous.values)$(k).value=v
+ for(const e of document.querySelectorAll('input[name=empfang],input[name=dabei],input[name=alt]'))e.checked=previous[e.name].includes(+e.value)
+ dirty=previous.dirty;previous=null;showAI();return
+}
 const result=await api(op,args);if(result.key)modal('Einmalig sichtbar für '+p.firmen[k].name+' · '+result.key)
 if(op==='upload')revision=result.id
 if(op==='paket')tab=4
@@ -284,7 +312,7 @@ ai=null;await refresh()
 function run(promise){promise.catch(e=>{notice(e.message,true);if($('dialog').open||!$('login').hidden)alert(e.message)})}
 $('enter').onsubmit=e=>{e.preventDefault();key=text('key');$('key').value='';run(projects(Number(location.hash.slice(1).split('/')[0])||0))}
 document.onclick=e=>{const b=e.target.closest('button[data-op]'),tr=e.target.closest('tr[data-i]');if(b){b.disabled=true;run(act(b.dataset.op,b.dataset.n).finally(()=>b.disabled=false))}else if(tr)run(act('choose',tr.dataset.i))}
-document.onchange=e=>{if(e.target.id==='projects'){if(guard())run(projects(num('projects')));else e.target.value=project}if(e.target.id==='purpose'){if(guard()){z=e.target.selectedIndex;ai=null;run(refresh())}else e.target.selectedIndex=z}}
+document.onchange=e=>{if(e.target.id==='projects'){if(guard())run(projects(num('projects')));else e.target.value=project}if(e.target.id==='purpose'){if(guard()){z=e.target.selectedIndex;resetAI();run(refresh())}else e.target.selectedIndex=z}}
 document.oninput=e=>{if(e.target.id==='snapshot'){snapshotRaw=null;$('transfer').checked=false}if(e.target.id==='target')$('transfer').checked=false;if(e.target.id==='search'){if(tab!==0){if(!guard())return;const t=text('search');tab=0;render();$('search').focus();$('search').value=t}for(const tr of document.querySelectorAll('tr[data-i]'))tr.hidden=!tr.textContent.toLowerCase().includes(text('search').toLowerCase())}else if(e.target.closest('main'))dirty=true}
 document.onkeydown=e=>{if(e.ctrlKey&&e.key==='k'&&$('search')){e.preventDefault();$('search').focus()}if(e.key==='Escape'&&$('search')){$('search').value='';for(const tr of document.querySelectorAll('tr[data-i]'))tr.hidden=false}if(e.key==='Enter'&&e.target.matches('tr[data-i]'))e.target.click();if(e.key==='ArrowDown'&&e.target.id==='search')document.querySelector('tr[data-i]:not([hidden])')?.focus()}
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}}

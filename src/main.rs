@@ -7,6 +7,7 @@ mod design;
 mod dienst;
 mod entwurf;
 mod fach;
+mod gespraech;
 mod kplan;
 mod plan;
 mod planauftrag;
