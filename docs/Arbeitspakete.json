@@ -1,0 +1,52 @@
+[
+  {
+    "code": "CDE-01",
+    "product": "KIONOV.cde",
+    "title": "Lieferliste und Projektrechte",
+    "detail": "Rollenmatrix für Firmen, Ordner und Zwecke anlegen. T-201 als Soll-Lieferung erfassen. Dateihash und Planrevision getrennt führen.",
+    "accept": "Ein externes Büro ohne Recht findet T-201 weder über Suche noch über einen direkten Dateilink. Zwei Dateien mit abweichendem Hash unter demselben Revisionsbuchstaben lösen einen Konflikt aus.",
+    "source": "PLAN · drawingRegister",
+    "order": 1,
+    "state": "Vorgeschlagen"
+  },
+  {
+    "code": "CDE-02",
+    "product": "KIONOV.cde",
+    "title": "Planprüfung und Freigabe",
+    "detail": "PDF-Seite und normierte Koordinate am Kommentar speichern. Die gültige Revision je Zweck in einer Transaktion umstellen.",
+    "accept": "Beim Eingang von C gilt B weiter. Nach Freigabe von C führt der QR-Code von B zur Warnung. Der alte Kommentar verweist weiterhin auf B.",
+    "source": "PLAN · drawingRegister",
+    "order": 2,
+    "state": "Vorgeschlagen"
+  },
+  {
+    "code": "CDE-03",
+    "product": "KIONOV.cde",
+    "title": "Astra und Verteiler",
+    "detail": "Sechs Pläne aus dem Register mit Empfängern, Ständen und Freigaben abgleichen. Eine Vorschau mit Sperrgründen speichern.",
+    "accept": "Fünf Revisionen sind verwendbar, T-201 C bleibt gesperrt. Kein Versandereignis entsteht. Eine während der Vorschau entzogene Berechtigung blockiert die Ausgabe.",
+    "source": "PLAN · drawingRegister",
+    "order": 3,
+    "state": "Vorgeschlagen"
+  },
+  {
+    "code": "CDE-04",
+    "product": "KIONOV.cde",
+    "title": "Nachvollziehbare Zustellung",
+    "detail": "Freigegebenes Manifest unveränderbar sichern. Versandversuche, Bereitstellung, Abruf und Bestätigung separat schreiben.",
+    "accept": "Doppeltes Bestätigen erzeugt nur ein Paket. Ein bereitgestelltes Paket ohne Abruf zeigt keinen Empfang. Ein Offline-Gerät zeigt den letzten Prüfzeitpunkt.",
+    "source": "PLAN · drawingRegister",
+    "order": 4,
+    "state": "Vorgeschlagen"
+  },
+  {
+    "code": "CDE-05",
+    "product": "KIONOV.cde",
+    "title": "Projektabschluss",
+    "detail": "Dateien, Planregister, Entscheidungen und Prüfsummen in ein Archiv exportieren. Wiederherstellung in getrennter Testumgebung durchführen.",
+    "accept": "Ein unabhängiger Import findet alle sechs Originale über ihre Prüfsummen und rekonstruiert den gültigen Stand für den gewählten Zweck.",
+    "source": "PLAN · drawingRegister",
+    "order": 5,
+    "state": "Vorgeschlagen"
+  }
+]
