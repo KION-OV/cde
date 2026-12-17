@@ -408,7 +408,11 @@ impl Register {
 impl Register {
     pub fn pruefen(&self) -> bool {
         if self.firmen.first().map(|f| f.rolle) != Some(0)
-            || self.firmen.iter().any(|f| f.rolle >= ROLLEN.len())
+            || self
+                .firmen
+                .iter()
+                .skip(1)
+                .any(|f| f.rolle == 0 || f.rolle >= ROLLEN.len())
         {
             return false;
         }

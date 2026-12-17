@@ -43,7 +43,7 @@ function guard(){return !dirty||confirm('Ungesicherte Eingaben verwerfen?')}
 function clear(){for(const url of urls)URL.revokeObjectURL(url);urls=[];dirty=false}
 async function inbox(){
  const v=await api('postfach')
- return '<h2>Einladungen</h2>'+ (v.offen.map(e=>'<section><strong>'+esc(e.name)+'</strong><p>'+esc(e.firma)+' · '+roles[e.rolle]+' · bis '+stamp(e.bis)+'</p>'+btn('annehmen','Annehmen',e.id+'-'+e.n)+btn('ablehnen','Ablehnen',e.id+'-'+e.n)+'</section>').join('')||'<p>Keine offenen Einladungen.</p>')+btn('postfach','Aktualisieren')
+ return '<h2>Einladungen</h2>'+ (v.offen.map(e=>'<section><strong>'+esc(e.bueroName)+' #'+e.buero+' · '+esc(e.name)+'</strong><p>'+esc(e.firma)+' · '+roles[e.rolle]+' · bis '+stamp(e.bis)+'</p>'+btn('annehmen','Annehmen',e.id+'-'+e.n)+btn('ablehnen','Ablehnen',e.id+'-'+e.n)+'</section>').join('')||'<p>Keine offenen Einladungen.</p>')+btn('postfach','Aktualisieren')
 }
 function ordnerListe(){
  return [...new Set([...p.blaetter.map(b=>b.ordner),...p.docs.map(d=>d.name.split('/')[0]),...p.firmen.flatMap(f=>f.ordner.map(([o])=>o))])]
@@ -53,11 +53,21 @@ function invite(i){
  return (e?'<p>'+ (e.bis*1000>Date.now()?'Eingeladen bis ':'Abgelaufen am ')+stamp(e.bis)+'</p>'+btn('zurueckziehen','Zurückziehen',i):'')+
  field('person'+i,'Verifizierte KIONOV-Kennung',e?.person)+field('tage'+i,'Gültigkeit in Tagen (1–30)',7,'number')+btn('einladen',e?'Einladung ersetzen':'Im KIONOV-Konto einladen',i)+btn('verbinden','Direkt verbinden',i)
 }
+let office=null,orgs={},install=false
+function createOffice(){
+ return '<section><h2>'+ (online?'Eigenes Büro eröffnen':'Weiteres unabhängiges Büro einrichten')+'</h2><p>'+(online?'Du leitest dieses Büro mit deinem angemeldeten Konto. Bestehende Projektrollen bleiben unverändert.':'Den neuen Leitungsschlüssel erhältst du einmalig. Bewahre ihn getrennt auf.')+'</p>'+field('newOffice','Büroname')+btn('bueroAnlegen','Büro anlegen')+'</section>'
+}
+function officePage(){
+ const lead=project&&admin
+ return '<h1>'+esc(office.name)+' #'+office.id+'</h1><section>'+field('officeName','Büroname',office.name)+btn('bueroName','Büronamen speichern')+'</section>'+
+ (lead?'<section><h2>Projekt #'+project+'</h2>'+field('titleEdit','Projektname',p.name)+btn('projektName','Projektnamen speichern')+'<p>Verantwortung für die Koordination im Projekt. Die Rolle und ihre Rechte bleiben bestehen.</p><select aria-label="Projektverantwortung" id="responsible">'+p.firmen.map((f,i)=>f.rolle<4?'<option value="'+i+'" '+(i===p.verantwortung?'selected':'')+'>'+esc(f.name)+' · '+roles[f.rolle]+'</option>':'').join('')+'</select>'+btn('verantwortung','Verantwortung zuweisen')+'</section>':'')+
+ '<section>'+field('name','Projektname')+btn('neu','Projekt anlegen','',true)+'</section><section><h2>Archiv als neues Projekt öffnen</h2>'+field('restore','Archivdatei','','file')+btn('restore','Geprüfte Kopie anlegen')+'</section><section>'+btn('bilanz','Büroübersicht aktualisieren')+'<div id="report"></div></section>'+(install?createOffice():'')
+}
 async function projects(id){
-const v=await api('liste');list=v.projekte;admin=v.admin;project=list.some(([k])=>k===id)?id:list[0]?.[0]||0
+const v=await api('liste');list=v.projekte;office=v.buero;orgs=v.kontext;install=v.anlage;admin=v.admin;snapshotRaw=null;project=list.some(([k])=>k===id)?id:list[0]?.[0]||0
 if(online&&!admin&&!list.length){
  $('login').hidden=false;$('wrap').style.display='none'
- $('login').innerHTML='<h1>Keine Projektrolle</h1><p>Nach der Zuordnung bitte abmelden und erneut anmelden.</p><p style="overflow-wrap:anywhere">Deine KIONOV-Kennung<br>'+esc(identity.person)+'</p>'+await inbox()+btn('logout','Abmelden')
+ $('login').innerHTML='<h1>Keine Projektrolle</h1><p>Nach der Zuordnung bitte abmelden und erneut anmelden.</p><p style="overflow-wrap:anywhere">Deine KIONOV-Kennung<br>'+esc(identity.person)+'</p>'+await inbox()+createOffice()+btn('logout','Abmelden')
  return
 }
 $('login').hidden=true;$('wrap').style.display='';tab=0;selected=revision=-1;resetAI()
@@ -65,14 +75,14 @@ await refresh()
 if(location.hash&&project&&$('link'))await act('link','')
 }
 function resetAI(){dialogAI=[];generationAI++;ai=previous=null;waitingAI=false}
-async function refresh(){const old=p;p=project?await api('sicht'):{};if(old.version!==p.version||old.id!==p.id)resetAI();if(!blatt())selected=p.blaetter?.[0]?.id??-1;if(!rev())revision=blatt()?.rev.at(-1)?.id??-1;render()}
+async function refresh(){const old=p;p=project?await api('sicht'):{};admin=project?!!orgs[project]?.eigen:!!office;if(old.version!==p.version||old.id!==p.id)resetAI();if(!blatt())selected=p.blaetter?.[0]?.id??-1;if(!rev())revision=blatt()?.rev.at(-1)?.id??-1;render()}
 function render(){
 clear()
-$('bar').innerHTML='<select aria-label="Projekt" id="projects">'+list.map(([i,t])=>'<option value="'+i+'" '+(project===i?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select><input placeholder="Plan suchen · Strg+K" id="search" class="fill"><select id="purpose" aria-label="Zweck"><option>Ausführung</option><option>Fachprüfung</option></select>'+btn('reload','Neu laden')+(online?btn('account','Mein Zugang'):'')+btn('logout','Abmelden')
+$('bar').innerHTML='<select aria-label="Projekt" id="projects">'+list.map(([i,t])=>'<option value="'+i+'" '+(project===i?'selected':'')+'>'+esc(orgs[i].name)+' #'+orgs[i].id+' · '+esc(t)+' #'+i+'</option>').join('')+'</select><input placeholder="Plan suchen · Strg+K" id="search" class="fill"><select id="purpose" aria-label="Zweck"><option>Ausführung</option><option>Fachprüfung</option></select>'+btn('reload','Neu laden')+(online?btn('account','Mein Zugang'):'')+btn('logout','Abmelden')
 $('purpose').selectedIndex=z
-$('nav').innerHTML=pages.map((t,i)=>admin||i===0||i===4||(i===7&&p.rolle<4)||(i===1&&p.rolle<4)?'<button data-op="tab" data-n="'+i+'" class="'+(tab===i?'active':'')+'">'+t+'</button>':'').join('')+(admin?'<hr>'+btn('projects','Projekte verwalten'):'')
+$('nav').innerHTML=pages.map((t,i)=>admin||i===0||i===4||(i===7&&p.rolle<4)||(i===1&&p.rolle<4)?'<button data-op="tab" data-n="'+i+'" class="'+(tab===i?'active':'')+'">'+t+'</button>':'').join('')+(office?'<hr>'+btn('projects','Mein Büro und Projekte'):'')
 $('side').innerHTML=''
-if(!project||tab===8){$('main').innerHTML='<h1>Projekte</h1><section>'+field('name','Projektname')+btn('neu','Projekt anlegen','',true)+'</section><section><h2>Archiv als neues Projekt öffnen</h2>'+field('restore','Archivdatei','','file')+btn('restore','Geprüfte Kopie anlegen')+'</section>';return}
+if(!project||tab===8){$('main').innerHTML=officePage();return}
 const b=blatt(),r=rev()
 $('main').innerHTML='<small>'+esc(p.name)+' / '+esc($('purpose').value)+'</small><h1>'+pages[tab]+'</h1>'+[register,review,rights,draft,issues,exchange,archive,documents][tab]()
 $('side').innerHTML='<small>AUSWAHL</small><h2>'+esc(b?b.nr+' · '+b.titel:'Keine Auswahl')+'</h2><p>'+esc(r?'Revision '+r.label+' · '+r.datei:'')+'</p><small>'+esc(r?.hash)+'</small><p>'+esc(r?.quelle?.revision||'PLAN-Bezug offen')+'</p><hr><h2 class="accent">✧ Astra</h2><small>'+(p.ki?'Lokales KI-Modell · '+esc(p.modell)+' · Aufruf nur auf Wunsch':'Lokale Regeln · kein KI-Modell')+'</small><p>'+esc(admin?(p.entwurf?.offen.join(' · ')||'Auswahl und Berechtigungen im Verteiler prüfen.'):roles[p.rolle]+' · '+p.wer)+'</p>'+(admin?btn('tab','Verteiler vorbereiten',3):'')+(p.ki?'<div id="chat"></div><p><textarea id="question" placeholder="Was möchtest du klären oder vorbereiten?"></textarea></p>'+btn('astra','Astra fragen')+btn('freshAI','Neues Gespräch')+'<div id="proposal"></div>':'')
@@ -148,6 +158,23 @@ if(op==='logout'){
  if(online)await loginCall('/logout')
  location.replace('/');return
 }
+if(op==='bueroAnlegen'){
+ const name=text('newOffice').trim()
+ if(!name||!confirm('Unabhängiges Büro „'+name+'“ eröffnen?'))return
+ const x=await api(op,{name})
+ $('dialog').close()
+ if(x.key){$('newOffice').value='';modal('Büro #'+x.id+' · Leitungsschlüssel einmalig sichern · '+x.key);return}
+ await projects(project);tab=8;render();return
+}
+if(op==='bilanz'){
+ const x=await api(op)
+ $('report').innerHTML='<p>Stand '+stamp(x.zeit)+' · '+x.projekte.length+' Projekte</p>'+x.projekte.map(t=>'<hr><strong>'+esc(t.name)+' #'+t.id+' · Stand '+t.version+'</strong><p>'+esc(t.zustandig)+' · '+esc(t.quelle)+' · '+stamp(t.seit)+'</p><p>'+t.soll+' Soll-Lieferungen · Freigaben zur Ausführung '+t.freigaben[0]+' · zur Fachprüfung '+t.freigaben[1]+'</p><p>'+t.ausgaben+' Paketempfänger · '+t.bestaetigt+' bestätigt · '+t.offen+' offen</p>').join('')
+ download('Buero-'+office.id+'.json',JSON.stringify(x,null,2),'application/json',$('report'));return
+}
+if(['bueroName','projektName','verantwortung'].includes(op)){
+ await api(op,op==='bueroName'?{name:text('officeName'),buero:office.id,stand:office.version}:op==='projektName'?{name:text('titleEdit')}:{f:num('responsible')})
+ await projects(project);tab=8;render();notice('Gespeichert');return
+}
 if(op==='postfach'){if(!$('dialog').open)return projects(0);op='account'}
 if(op==='annehmen'||op==='ablehnen'||op==='verlassen'){
  if(!guard()||!confirm(op==='verlassen'?'Projekt verlassen und eigene Rechte entziehen?':'Einladung '+op+'?'))return
@@ -191,7 +218,7 @@ if(op==='viewStart'){
 if(op==='account'){
  const box=await inbox()
  modal('KIONOV-Kennung · '+identity.person)
- $('message').insertAdjacentHTML('beforeend',box)
+ $('message').insertAdjacentHTML('beforeend',box+(office?'':createOffice()))
  if(project&&identity.view)$('message').insertAdjacentHTML('beforeend','<hr><p>Aktuelle PLAN-Freigaben · '+(z?'Fachprüfung':'Ausführung')+' · 15 Minuten lesen</p>'+btn('viewStart','In VIEW öffnen')+btn('viewStop','VIEW trennen'))
  if(project&&!admin)$('message').insertAdjacentHTML('beforeend',btn('verlassen','Projekt verlassen'))
  if(project)$('message').insertAdjacentHTML('beforeend','<p>Projekt '+project+' · '+esc(p.name)+'</p><p>Ein neuer Sync-Code ersetzt den bisherigen dieser Sitzung. Abmeldung beendet die Synchronisation.</p>'+btn('syncCode','Sync-Code erstellen')+btn('syncStop','Sync beenden'))
@@ -207,10 +234,10 @@ if(op==='verbinden'){
  if(!confirm('Geprüfte Person '+person+' mit '+p.firmen[k].name+' als '+roles[p.firmen[k].rolle]+' verbinden?'))return
  args={f:k,person}
 }
-if(op==='reload'){if(guard())await refresh();return}
+if(op==='reload'){if(guard()){const oldTab=tab;await projects(project);tab=oldTab;render()}return}
 if(op==='projects'||op==='tab'){if(guard()){tab=op==='projects'?8:+n;render()}return}
 if(op==='choose'||op==='revision'){if(!guard())return;if(op==='choose'){selected=+n;revision=blatt().rev.at(-1)?.id??-1;tab=0}else revision=+n;render();return}
-if(op==='neu'||op==='restore'){const x=await api(op,op==='neu'?{name:text('name')}:{archiv:JSON.parse(await file('restore').text())});await projects(x.id);return}
+if(op==='neu'||op==='restore'){const x=await api(op,op==='neu'?{buero:office.id,name:text('name')}:{buero:office.id,archiv:JSON.parse(await file('restore').text())});await projects(x.id);return}
 if(op==='preview'||op==='compare')return viewer(op==='compare')
 if(op==='file'||op==='view'){let {bytes,...v}=await api('datei',{j});if(op==='file')download(v.datei,blob(bytes),'application/octet-stream');else save(v.datei+'.json',v);return}
 if(op==='qr'){

@@ -20,7 +20,7 @@ Im Online-Betrieb läuft der Browser über das Anmelde-Gateway. Caddy reicht den
 node -e "const {KIONOV_ISSUER:i,KIONOV_SUB:s}=process.env;if(!i||!s)throw Error('Eingaben fehlen');console.log(require('node:crypto').createHash('sha256').update(i).update(Buffer.from([0])).update(s).digest('hex'))"
 ```
 
-Die konfigurierte Leitung hat Zugriff auf alle Projekte dieser Instanz. Sie wird nie aus einer E-Mail-Adresse, einem Namen oder der ersten Anmeldung abgeleitet. Zur Änderung beide Dienste mit neuer Konfiguration neu erstellen. Die vorherige Identität im zentralen Dienst nach Bedarf sperren.
+Die konfigurierte Leitung erhält das erste Büro. Der Dienst legt beim ersten Start eine feste Zuordnung der bisher ungeteilten Projekte mit dem Vermerk „Bestand“ an. Vor dem Upgrade den bisherigen Schlüssel beziehungsweise die bisherige KIONOV-Kennung und die SQLite-Sicherung prüfen. Projekt-IDs und Direktlinks bleiben erhalten. Spätere Änderungen der Erstkennung sperren den Start. Für einen Leitungswechsel ist eine gesonderte Migration nötig. Ein Konfigurationswechsel überträgt keine Projekte.
 
 5. **Geheimnisse getrennt bereitstellen.** CDE_OIDC_FILE ist der absolute Host-Pfad zur Datei mit dem Clientgeheimnis (mindestens 32 Zeichen). CDE_GATE_FILE ist der absolute Host-Pfad zu einem davon unabhängigen, zufälligen 256-Bit-Wert als 64 kleine Hexzeichen. Beide Dateien außerhalb des Repositorys verwahren. Die Compose-Dienste lesen sie als UID 10001. Der Rust-Dienst erhält nur das interne Geheimnis. Weder Werte noch Anmeldecodes, Token, Callback-Parameter oder Cookies protokollieren. Vorhandene Zugangsprotokolle des vorgeschalteten Routers entsprechend konfigurieren.
 6. **Starten und abnehmen.** Die passende [Compose-Variante](Online.md) verwenden. /health prüft die Erreichbarkeit des Anwendungsdienstes. Den Anmeldeweg mit dem offiziellen Stufenkonto, einer zweiten Person ohne Rolle, einem bekannten Projekt und dem Entzug eines laufenden Ordnerabgleichs separat prüfen. Die lokale Prüfung ersetzt diesen Schritt nicht.
@@ -37,7 +37,17 @@ Persönliche Bindungen und laufende Anmeldungen werden nicht aus einem JSON-Arch
 
 Die Einladung gilt für eine persönliche Kennung, eine Projektrolle und 1 bis 30 Tage. Der Dienst zeigt sie im persönlichen Postfach an. Er versendet keine E-Mail. Die Leitung kann sie ersetzen oder zurückziehen. Bei **Annehmen** prüft der Dienst Identität, Frist und Rollenbelegung in derselben Transaktion. Erst eine neue Anmeldung lädt die Zuordnung. **Ablehnen** beendet die Einladung. **Projekt verlassen** entzieht auch die eigenen Rechte. Im Projektverlauf bleiben die Entscheidungen erhalten.
 
-Pro Installation ist eine Leitung über CDE_LEAD_ID konfiguriert. Für organisatorisch getrennte Betreiber separate Installationen und Datenspeicher einrichten. Innerhalb einer Installation je Person und Firma einen namentlichen Eintrag verwenden. Bei einem Rollenwechsel zuerst den alten Zugang entziehen und dann einen neuen Eintrag mit der neuen Rolle anlegen. So bleibt der frühere Eintrag mit allen Lieferungen und Prüfungen erhalten. Eine eigene unter derselben KIONOV-Kennung gelieferte Revision kann auch nach Rollenwechsel nicht freigegeben werden. Für den Entzug einzelner Ordnerrechte die Häkchen entfernen und speichern. Die alte Sitzung verliert den Projektzugriff, nach Neuanmeldung gelten die verbleibenden Rechte mit neuem Sync-Ordner.
+## Büros und Projekte
+
+Über **Mein Zugang** oder nach der ersten Anmeldung kann jede authentifizierte Person genau ein eigenes Büro eröffnen. Die KIONOV-Kennung bestimmt die Leitung. Der frei gewählte Name ist kein Identitätsnachweis. Die Nummer unterscheidet gleichnamige Büros. Lokal erstellt die Erstleitung unter **Mein Büro und Projekte** weitere Büros und erhält einmalig einen eigenen zufälligen Leitungsschlüssel für die Übergabe. Wer diesen Schlüssel besitzt, kann das betreffende Büro leiten.
+
+Die Leitung sieht alle Projekte ihres Büros. In anderen Büros gilt nur die persönliche Projektrolle nach Einladung oder direkter Zuordnung. **Mein Büro und Projekte** legt Projekte und Archivkopien im eigenen Büro an, auch während der Arbeit in einem fremden Projekt. Kopien übernehmen weder Zugänge noch aktive SITE-Übertragungen. Projektverantwortung benennt einen internen Ansprechpartner und verleiht keine zusätzlichen Rechte. Bei Entzug übernimmt wieder die Leitung.
+
+**Büroübersicht aktualisieren** zeigt und exportiert einen Datenstand mit Projektversionen und Herkunft. Je Soll-Lieferung zählt der aktuell gültige Stand pro Zweck einmal. Jeder Empfänger je Paket zählt einmal ab Paketanlage. Erst die ausdrückliche Bestätigung schließt den Vorgang ab. Ausstehende Bereitstellungen zählen damit zu den offenen Vorgängen.
+
+Die Trennung erfolgt im Projektdienst innerhalb derselben Datenbank. Betreiber mit eigenständiger Infrastruktur oder getrennten Sicherungen benötigen eigene Installationen. CORE-Büromitgliedschaften werden nicht übernommen.
+
+Innerhalb einer Installation je Person und Firma einen namentlichen Eintrag verwenden. Bei einem Rollenwechsel zuerst den alten Zugang entziehen und dann einen neuen Eintrag mit der neuen Rolle anlegen. So bleibt der frühere Eintrag mit allen Lieferungen und Prüfungen erhalten. Eine eigene unter derselben KIONOV-Kennung gelieferte Revision kann auch nach Rollenwechsel nicht freigegeben werden. Für den Entzug einzelner Ordnerrechte die Häkchen entfernen und speichern. Die alte Sitzung verliert den Projektzugriff, nach Neuanmeldung gelten die verbleibenden Rechte mit neuem Sync-Ordner.
 
 ## VIEW online
 

@@ -83,8 +83,8 @@ export function gateway({cfg,issuer,clientId,origin},secret,view=process.env.CDE
       for(const [id,,g] of data.projekte) if(g) s.grants.set(id,g)
     }
     check(s.admin===data.admin)
-    const projects=data.projekte.filter(([id,,g])=>s.admin||(g&&g===s.grants.get(id)))
-    return {admin:s.admin,projekte:projects.map(([id,t])=>[id,t])}
+    const projects=data.projekte.filter(([id,,g,owner])=>owner===true||(g&&g===s.grants.get(id)))
+    return {admin:s.admin,buero:data.buero,kontext:Object.fromEntries(projects.map(([id])=>[id,data.kontext[id]])),projekte:projects.map(([id,t])=>[id,t])}
   }
   async function handle(req,res) {
     const fail=()=>{throw Error()}
@@ -193,9 +193,10 @@ export function gateway({cfg,issuer,clientId,origin},secret,view=process.env.CDE
       return send(200,{token,until})
     }
     if(q.op==='liste')return send(200,await memberships(s))
-    if(!s.admin&&!['postfach','annehmen','ablehnen'].includes(q.op))check(s.grants.has(q.id))
+    if(!s.admin&&!['bueroAnlegen','postfach','annehmen','ablehnen'].includes(q.op))check(s.grants.has(q.id))
     const result=await call(s,q)
     if(device)check(sync.get(authorization.slice(7))===device)
+    if(result.ok&&q.op==='bueroAnlegen')s.admin=true
     if(result.ok&&q.op==='verlassen')s.grants.delete(q.id)
     if(result.data.error==='Projektzugriff entzogen'){
       remove(s)

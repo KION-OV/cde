@@ -58,6 +58,8 @@ fn inhalt(v: &V) -> R<Inhalt> {
 }
 #[derive(Serialize, Deserialize, Default)]
 struct Projekt {
+    #[serde(default)]
+    verantwortung: usize,
     name: String,
     r: Register,
     bindung: Option<V>,
@@ -75,11 +77,66 @@ struct Projekt {
 }
 fn init(db: &Connection) -> R<()> {
     db.execute_batch("PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS buero(id INTEGER PRIMARY KEY,name TEXT NOT NULL,leitung TEXT UNIQUE NOT NULL,version INTEGER DEFAULT 1,zeit INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS zuordnung(projekt INTEGER PRIMARY KEY,buero INTEGER NOT NULL,quelle TEXT NOT NULL,zeit INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS projekt(id INTEGER PRIMARY KEY, version INTEGER NOT NULL, data BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS rollenhistorie(projekt INTEGER NOT NULL,wer INTEGER NOT NULL,person TEXT NOT NULL,PRIMARY KEY(projekt,wer));
 CREATE TABLE IF NOT EXISTS bindung(projekt INTEGER NOT NULL,wer INTEGER NOT NULL,person TEXT NOT NULL,generation TEXT NOT NULL,PRIMARY KEY(projekt,wer),UNIQUE(projekt,person));
 CREATE TABLE IF NOT EXISTS einladung(n INTEGER PRIMARY KEY AUTOINCREMENT,projekt INTEGER NOT NULL,wer INTEGER NOT NULL,person TEXT NOT NULL,bis INTEGER NOT NULL,UNIQUE(projekt,wer),UNIQUE(projekt,person));
 CREATE TABLE IF NOT EXISTS zugang(projekt INTEGER, wer INTEGER, digest TEXT UNIQUE, PRIMARY KEY(projekt,wer));").map_err(err)
+}
+fn bestand(db: &Connection, admin: &str) -> R<()> {
+    let tx = db.unchecked_transaction().map_err(err)?;
+    tx.execute("INSERT INTO buero(id,name,leitung,zeit) SELECT 1,'Erstes Büro',?,? WHERE NOT EXISTS(SELECT 1 FROM buero)",params![admin,jetzt()]).map_err(err)?;
+    need(
+        tx.query_row("SELECT leitung=? FROM buero WHERE id=1", [admin], |r| {
+            r.get(0)
+        })
+        .map_err(err)?,
+        "Erstleitung stimmt nicht mit der gespeicherten Zuordnung überein",
+    )?;
+    if tx.changes() == 1 {
+        tx.execute(
+            "INSERT INTO zuordnung SELECT id,1,'Bestand',? FROM projekt",
+            [jetzt()],
+        )
+        .map_err(err)?;
+    }
+    need(tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM projekt p LEFT JOIN zuordnung z ON z.projekt=p.id LEFT JOIN buero b ON b.id=z.buero WHERE b.id IS NULL)",[],|r|r.get(0)).map_err(err)?,"Bürozuordnung fehlt")?;
+    tx.commit().map_err(err)
+}
+fn bezeichnung(q: &V) -> R<&str> {
+    let name = feld(q, "name")?.trim();
+    need(
+        !name.is_empty() && name.chars().count() <= 120 && !name.chars().any(char::is_control),
+        "Name muss 1 bis 120 Zeichen ohne Steuerzeichen enthalten",
+    )?;
+    Ok(name)
+}
+fn bilanz(db: &Connection, buero: usize) -> R<V> {
+    let mut stmt = db
+        .prepare("SELECT projekt,quelle,zeit FROM zuordnung WHERE buero=? ORDER BY projekt")
+        .map_err(err)?;
+    let mut rows = stmt.query([buero]).map_err(err)?;
+    let mut result = vec![];
+    while let Some(row) = rows.next().map_err(err)? {
+        let id: usize = row.get(0).map_err(err)?;
+        let (version, p) = lesen(db, id)?;
+        let r = &p.r;
+        let mut ausgaben = 0;
+        let mut bestaetigt = 0;
+        for (k, paket) in r.pakete.iter().enumerate() {
+            for &f in &paket.manifest.firmen {
+                ausgaben += 1;
+                if r.status(k, f) == 4 {
+                    bestaetigt += 1;
+                }
+            }
+        }
+        let freigaben = [0usize, 1].map(|z| r.plan.iter().filter(|b| b.gilt[z].is_some()).count());
+        result.push(json!({"id":id,"version":version,"name":p.name,"quelle":row.get::<_,String>(1).map_err(err)?,"seit":row.get::<_,u64>(2).map_err(err)?,"zustandig":r.firmen.get(p.verantwortung).ok_or("Projektverantwortung fehlt")?.name,"soll":r.plan.len(),"freigaben":freigaben,"ausgaben":ausgaben,"bestaetigt":bestaetigt,"offen":ausgaben-bestaetigt}));
+    }
+    Ok(json!({"projekte":result,"zeit":jetzt(),"buero":buero}))
 }
 fn lesen(db: &Connection, id: usize) -> R<(usize, Projekt)> {
     let (version, b): (usize, Vec<u8>) = db
@@ -112,10 +169,7 @@ fn kennung(t: &str) -> bool {
         && t.bytes()
             .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
 }
-fn zugang(db: &Connection, admin: &str, key: &str, id: usize) -> R<usize> {
-    if hash(key.as_bytes()) == admin {
-        return Ok(0);
-    }
+fn zugang(db: &Connection, key: &str, id: usize) -> R<usize> {
     db.query_row(
         "SELECT wer FROM zugang WHERE projekt=?1 AND digest=?2",
         params![id, hash(key.as_bytes())],
@@ -206,6 +260,7 @@ impl Projekt {
         }
         v["docs"] = Datei::liste(&self.docs, r, a);
         if a == 0 {
+            v["verantwortung"] = json!(self.verantwortung);
             v["firmen"] = json!(r.firmen);
             v["quelle"] = json!(self.quelle);
             v["bindung"] = json!(self.bindung);
@@ -333,6 +388,13 @@ impl Projekt {
                 }
                 r.rechte_version += 1
             }
+            "projektName" if a == 0 => self.name = bezeichnung(q)?.into(),
+            "verantwortung" if a == 0 => {
+                if f != 0 {
+                    need(r.firmen.get(f).is_some_and(|x|(1..4).contains(&x.rolle))&&db.query_row(if online{"SELECT EXISTS(SELECT 1 FROM bindung WHERE projekt=? AND wer=?)"}else{"SELECT EXISTS(SELECT 1 FROM zugang WHERE projekt=? AND wer=?)"},params![id,f],|row|row.get(0)).map_err(err)?,"Aktiven internen Projektzugang auswählen")?;
+                }
+                self.verantwortung = f;
+            }
             "person" if a == 0 => {
                 let name = feld(q, "name")?;
                 let rolle = val(q, "rolle")?;
@@ -453,6 +515,9 @@ impl Projekt {
                 .map_err(err)?;
                 for e in self.site.iter_mut().filter(|e| e["f"] == f) {
                     sperre(e, "Zugang geändert")
+                }
+                if self.verantwortung == f {
+                    self.verantwortung = 0;
                 }
                 if op == "key" {
                     let t = token(db)?;
@@ -943,7 +1008,25 @@ pub(crate) fn entwurf_pruefen(
 }
 fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
     let op = feld(q, "op")?;
-    let chef = hash(key.as_bytes()) == admin;
+    let digest = hash(key.as_bytes());
+    let own = db
+        .query_row(
+            "SELECT id,name,version FROM buero WHERE leitung=?",
+            [&digest],
+            |row| {
+                Ok((
+                    row.get::<_, usize>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, usize>(2)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(err)?;
+    let office = own
+        .as_ref()
+        .map(|(id, name, version)| json!({"id":id,"name":name,"version":version}));
+    let oid = own.as_ref().map(|t| t.0);
     let person = key.strip_prefix("oidc:");
     let online = person.is_some();
     if let Some(subject) = person {
@@ -955,50 +1038,87 @@ fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
             )?;
         }
         if op == "postfach" {
-            let mut stmt=db.prepare("SELECT e.n,e.projekt,e.wer,e.bis,json_extract(CAST(p.data AS TEXT),'$.name'),json_extract(CAST(p.data AS TEXT),'$.r.firmen['||e.wer||']') FROM einladung e JOIN projekt p ON p.id=e.projekt WHERE e.person=? AND e.bis>? ORDER BY e.n").map_err(err)?;
+            let mut stmt=db.prepare("SELECT e.n,e.projekt,e.wer,e.bis,json_extract(CAST(p.data AS TEXT),'$.name'),json_extract(CAST(p.data AS TEXT),'$.r.firmen['||e.wer||']'),o.id,o.name FROM einladung e JOIN projekt p ON p.id=e.projekt JOIN zuordnung z ON z.projekt=e.projekt JOIN buero o ON o.id=z.buero WHERE e.person=? AND e.bis>? ORDER BY e.n").map_err(err)?;
             let mut items = vec![];
             let mut rows = stmt.query(params![subject, jetzt()]).map_err(err)?;
             while let Some(row) = rows.next().map_err(err)? {
                 let f: Firma =
                     serde_json::from_str(&row.get::<_, String>(5).map_err(err)?).map_err(err)?;
-                items.push(json!({"n":row.get::<_,usize>(0).map_err(err)?,"id":row.get::<_,usize>(1).map_err(err)?,"f":row.get::<_,usize>(2).map_err(err)?,"bis":row.get::<_,u64>(3).map_err(err)?,"name":row.get::<_,String>(4).map_err(err)?,"rolle":f.rolle,"firma":f.name}));
+                items.push(json!({"n":row.get::<_,usize>(0).map_err(err)?,"id":row.get::<_,usize>(1).map_err(err)?,"f":row.get::<_,usize>(2).map_err(err)?,"bis":row.get::<_,u64>(3).map_err(err)?,"name":row.get::<_,String>(4).map_err(err)?,"rolle":f.rolle,"firma":f.name,"buero":row.get::<_,usize>(6).map_err(err)?,"bueroName":row.get::<_,String>(7).map_err(err)?}));
             }
             return Ok(json!({"offen":items}));
         }
-        if op == "liste" {
-            let mut stmt=db.prepare("SELECT p.id,json_extract(CAST(p.data AS TEXT),'$.name'),b.generation FROM projekt p LEFT JOIN bindung b ON b.projekt=p.id AND b.person=?1 WHERE ?2 OR b.wer IS NOT NULL ORDER BY p.id").map_err(err)?;
-            let rows = stmt
-                .query_map(params![subject, chef], |row| {
-                    Ok((
-                        row.get::<_, usize>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, Option<String>>(2)?,
-                    ))
-                })
-                .map_err(err)?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(err)?;
-            return Ok(json!({"admin":chef,"projekte":rows}));
-        }
+    }
+    if op == "bueroAnlegen" {
+        need(
+            if online {
+                own.is_none()
+            } else {
+                digest == admin
+            },
+            "Büroanlage nicht zulässig",
+        )?;
+        let t = if online { None } else { Some(token(db)?) };
+        let lead = t.as_ref().map(|k| hash(k.as_bytes())).unwrap_or(digest);
+        db.execute(
+            "INSERT INTO buero(name,leitung,zeit) VALUES(?,?,?)",
+            params![bezeichnung(q)?, lead, jetzt()],
+        )
+        .map_err(err)?;
+        return Ok(json!({"id":db.last_insert_rowid(),"key":t}));
+    }
+    if op == "bueroName" {
+        need(
+            db.execute(
+                "UPDATE buero SET name=?,version=version+1 WHERE id=? AND leitung=? AND version=?",
+                params![bezeichnung(q)?, val(q, "buero")?, digest, val(q, "stand")?],
+            )
+            .map_err(err)?
+                == 1,
+            "Kein Zugriff oder Büro geändert. Neu laden.",
+        )?;
+        return Ok(json!({}));
+    }
+    if op == "bilanz" {
+        return bilanz(db, oid.ok_or("Büroleitung erforderlich")?);
     }
     if op == "liste" {
-        let mut stmt=db.prepare("SELECT id,json_extract(CAST(data AS TEXT),'$.name') FROM projekt WHERE ?1 OR id IN(SELECT projekt FROM zugang WHERE digest=?2) ORDER BY id").map_err(err)?;
-        let items = stmt
-            .query_map(params![chef, hash(key.as_bytes())], |row| {
-                Ok((row.get::<_, usize>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(err)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(err)?;
-        need(chef || !items.is_empty(), "Kein Zugriff")?;
-        return Ok(json!({"admin":chef,"projekte":items}));
+        let mut stmt=db.prepare("SELECT p.id,json_extract(CAST(p.data AS TEXT),'$.name'),b.generation,o.id,o.name FROM projekt p JOIN zuordnung z ON z.projekt=p.id JOIN buero o ON o.id=z.buero LEFT JOIN bindung b ON b.projekt=p.id AND b.person=?1 WHERE o.id=?2 OR b.wer IS NOT NULL OR (?1 IS NULL AND EXISTS(SELECT 1 FROM zugang WHERE projekt=p.id AND digest=?3)) ORDER BY o.id,p.id").map_err(err)?;
+        let mut rows = stmt.query(params![person, oid, digest]).map_err(err)?;
+        let mut items = vec![];
+        let mut kontext = json!({});
+        while let Some(row) = rows.next().map_err(err)? {
+            let id: usize = row.get(0).map_err(err)?;
+            let name: String = row.get(1).map_err(err)?;
+            let b: usize = row.get(3).map_err(err)?;
+            kontext[id.to_string()] =
+                json!({"id":b,"name":row.get::<_,String>(4).map_err(err)?,"eigen":Some(b)==oid});
+            items.push(if online {
+                json!([
+                    id,
+                    name,
+                    row.get::<_, Option<String>>(2).map_err(err)?,
+                    Some(b) == oid
+                ])
+            } else {
+                json!([id, name])
+            });
+        }
+        need(online || own.is_some() || !items.is_empty(), "Kein Zugriff")?;
+        return Ok(
+            json!({"admin":own.is_some(),"anlage":!online&&digest==admin,"buero":office,"kontext":kontext,"projekte":items}),
+        );
     }
-    if chef && (op == "neu" || op == "restore") {
+    if let Some(buero) = oid.filter(|_| matches!(op, "neu" | "restore")) {
+        need(
+            q.get("buero").is_none() || q["buero"] == buero,
+            "Fremdes Büro",
+        )?;
         let mut p = if op == "neu" {
             let mut r = Register::neu(false);
             r.firmen.truncate(1);
             Projekt {
-                name: feld(q, "name")?.into(),
+                name: bezeichnung(q)?.into(),
                 r,
                 ..Default::default()
             }
@@ -1019,11 +1139,21 @@ fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
             need(p.gueltig(), "Archiv oder Original beschädigt")?;
             p
         };
-        p.journal.push(json!({"op":op,"zeit":jetzt(),"wer":0}));
+        p.verantwortung = 0;
+        p.journal
+            .push(json!({"op":op,"zeit":jetzt(),"wer":0,"buero":buero,"person":person}));
         let data = serde_json::to_vec(&p).map_err(err)?;
-        db.execute("INSERT INTO projekt(version,data) VALUES(1,?)", [data])
+        let tx = db.transaction().map_err(err)?;
+        tx.execute("INSERT INTO projekt(version,data) VALUES(1,?)", [data])
             .map_err(err)?;
-        return Ok(json!({"id":db.last_insert_rowid()}));
+        let id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO zuordnung VALUES(?,?,?,?)",
+            params![id, buero, op, jetzt()],
+        )
+        .map_err(err)?;
+        tx.commit().map_err(err)?;
+        return Ok(json!({"id":id}));
     }
     let id = val(q, "id")?;
     let z = val(q, "z")?;
@@ -1031,6 +1161,15 @@ fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(err)?;
+    let chef: bool = tx
+        .query_row(
+            "SELECT buero IS ? FROM zuordnung WHERE projekt=?",
+            params![oid, id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(err)?
+        .ok_or("Kein Projektzugriff")?;
     if let Some(subject) = person.filter(|_| !chef && matches!(op, "annehmen" | "ablehnen")) {
         let n = val(q, "n")?;
         let f: usize = tx
@@ -1060,7 +1199,9 @@ fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
         tx.commit().map_err(err)?;
         return Ok(json!({}));
     }
-    let a = if let Some(subject) = person.filter(|_| !chef) {
+    let a = if chef {
+        0
+    } else if let Some(subject) = person {
         tx.query_row(
             "SELECT wer FROM bindung WHERE projekt=?1 AND person=?2 AND generation=?3",
             params![id, subject, txt(q, "_generation")],
@@ -1070,7 +1211,7 @@ fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
         .map_err(err)?
         .ok_or("Projektzugriff entzogen")?
     } else {
-        zugang(&tx, admin, key, id)?
+        zugang(&tx, key, id)?
     };
     let (version, mut p) = lesen(&tx, id)?;
     let j = val(q, "j").unwrap_or(usize::MAX);
@@ -1390,7 +1531,7 @@ fn request(
     if gate.is_none() && hash(key.as_bytes()) != admin {
         need(
             db.query_row(
-                "SELECT count(*) FROM zugang WHERE digest=?",
+                "SELECT EXISTS(SELECT 1 FROM zugang WHERE digest=?1 UNION ALL SELECT 1 FROM buero WHERE leitung=?1)",
                 [hash(key.as_bytes())],
                 |row| row.get::<_, usize>(0),
             )
@@ -1434,6 +1575,7 @@ pub fn start(path: PathBuf) -> R<()> {
     let admin = hash(key.as_bytes());
     let db = Connection::open(&path).map_err(err)?;
     init(&db)?;
+    bestand(&db, &admin)?;
     let port = std::env::var("CDE_PORT")
         .unwrap_or("8971".into())
         .parse::<u16>()
@@ -1464,6 +1606,7 @@ fn gemeinsamer_planlauf() -> R<()> {
     init(&db)?;
     let root = "projektleitung";
     let admin = hash(root.as_bytes());
+    bestand(&db, &admin)?;
     let id = api(&mut db, &admin, root, &json!({"op":"neu","name":"Bau A"}))?["id"]
         .as_u64()
         .unwrap();
@@ -1506,6 +1649,55 @@ fn gemeinsamer_planlauf() -> R<()> {
         &keys[0],
         json!({"op":"entscheid","j":0,"aktion":"Freigeben"}),
     )?;
+    let second = api(
+        &mut db,
+        &admin,
+        root,
+        &json!({"op":"bueroAnlegen","name":"Nord"}),
+    )?;
+    let key = feld(&second, "key")?;
+    api(&mut db, &admin, key, &json!({"op":"neu","name":"Bau A"}))?;
+    api(
+        &mut db,
+        &admin,
+        key,
+        &json!({"op":"bueroName","buero":2,"stand":1,"name":"West"}),
+    )?;
+    assert!(api(
+        &mut db,
+        &admin,
+        key,
+        &json!({"op":"bueroName","buero":2,"stand":1,"name":"Alt"})
+    )
+    .is_err());
+    api(
+        &mut db,
+        &admin,
+        key,
+        &json!({"op":"projektName","id":2,"z":0,"version":1,"name":"Umbau"}),
+    )?;
+    bestand(&db, &admin)?;
+    assert!(bestand(&db, "andere Leitung").is_err());
+    assert_eq!(
+        api(&mut db, &admin, key, &json!({"op":"liste"}))?["projekte"],
+        json!([[2, "Umbau"]])
+    );
+    assert_eq!(
+        api(&mut db, &admin, root, &json!({"op":"liste"}))?["projekte"],
+        json!([[1, "Bau A"]])
+    );
+    assert!(api(&mut db, &admin, root, &json!({"op":"sicht","id":2,"z":0})).is_err());
+    for op in [
+        "sicht",
+        "datei",
+        "archiv",
+        "viewDatei",
+        "site",
+        "syncStatus",
+        "beleg",
+    ] {
+        assert!(call(&mut db, key, json!({"op":op,"j":0})).is_err());
+    }
     let file = json!({"op":"datei","j":0});
     assert!(call(&mut db, &keys[1], file.clone()).is_err());
     call(
@@ -1526,8 +1718,13 @@ fn gemeinsamer_planlauf() -> R<()> {
         call(&mut db, &keys[1], json!({"op":op,"k":0,"f":2}))?;
     }
     let archiv = call(&mut db, root, json!({"op":"archiv"}))?;
+    let report = api(&mut db, &admin, root, &json!({"op":"bilanz"}))?;
+    assert_eq!(report["projekte"][0]["bestaetigt"], 1);
+    assert_eq!(report["projekte"][0]["offen"], 0);
+    assert_eq!(report["projekte"][0]["freigaben"], json!([1, 0]));
     let mut other = Connection::open_in_memory().map_err(err)?;
     init(&other)?;
+    bestand(&other, &admin)?;
     api(
         &mut other,
         &admin,
@@ -1613,6 +1810,7 @@ fn site_ruecklauf() -> R<()> {
         [serde_json::to_vec(&p).map_err(err)?],
     )
     .map_err(err)?;
+    bestand(&db, "")?;
     let (person, generation): (String, String) = db
         .query_row(
             "SELECT person,generation FROM bindung WHERE projekt=1 AND wer=2",
