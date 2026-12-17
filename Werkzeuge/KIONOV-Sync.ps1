@@ -12,7 +12,7 @@ Write-Host "Projekt $Projekt auf $Server"
 Write-Host "Die Dateien im Unterordner Arbeit werden automatisch mit dem Projekt geteilt. Ausgaben werden nur heruntergeladen."
 Write-Host $Ordner
 if ((Read-Host 'Synchronisation starten? [ja]') -ne 'ja') { return }
-$secure = Read-Host 'Persönlicher Schlüssel' -AsSecureString
+$secure = Read-Host 'Sync-Code aus Mein Zugang oder lokaler Schlüssel' -AsSecureString
 $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
 try {
     $env:CDE_SYNC_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)

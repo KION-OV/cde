@@ -3,9 +3,10 @@ services:
     build: .
     restart: unless-stopped
     environment:
+      CDE_LEAD_ID: ${CDE_LEAD_ID:?KIONOV-Kennung fehlt}
       CDE_URL: https://${CDE_DOMAIN:?Domain fehlt}/
     secrets:
-      - leitung
+      - gate
     volumes:
       - projekt:/data
     ports:
@@ -28,9 +29,27 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - zertifikate:/data
       - caddy_config:/config
+  anmeldung:
+    build: ./anmeldung
+    network_mode: service:cde
+    restart: unless-stopped
+    depends_on:
+      - cde
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CDE_DOMAIN: ${CDE_DOMAIN:?Domain fehlt}
+      CDE_STAGE: ${CDE_STAGE:?Anmeldeumgebung fehlt}
+      CDE_CLIENT_ID: ${CDE_CLIENT_ID:?OIDC-Client fehlt}
+    secrets:
+      - gate
+      - oidc
 secrets:
-  leitung:
-    file: ${CDE_ADMIN_FILE:?Externe Schlüsseldatei fehlt}
+  gate:
+    file: ${CDE_GATE_FILE:?Interne Schlüsseldatei fehlt}
+  oidc:
+    file: ${CDE_OIDC_FILE:?OIDC-Geheimnis fehlt}
 volumes:
   projekt:
   zertifikate:

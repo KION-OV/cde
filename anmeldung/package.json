@@ -1,0 +1,9 @@
+{
+  "name": "kionov-cde-login",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "dependencies": {
+    "openid-client": "6.9.1"
+  }
+}

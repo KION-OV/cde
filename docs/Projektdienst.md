@@ -2,7 +2,11 @@
 
 [HTTPS-Betrieb und Windows-Ordner](Online.md) · [SITE-Rechte und Prüfweg](SITE.md)
 
-## Start und Zugriff
+## Anmeldung
+
+Der [Online-Dienst](Anmeldung.md) verwendet den offiziellen KIONOV-Aussteller und eine persönliche Bindung an die bestehende Projektrolle. Die nachfolgenden Schlüsselanweisungen gelten nur für den separaten lokalen Betrieb. Online statt eines Schlüssels unter **Projektrechte** die bestätigte KIONOV-Kennung zuordnen.
+
+## Lokaler Start und Zugriff
 
 Das Rust-Programm enthält den Projektdienst und die Browseroberfläche. Der Dienst arbeitet unabhängig vom Einzelplatzarchiv. Für ein Team einen festen, geschützten Speicherort außerhalb des Repositorys verwenden. Nur das Dienstkonto soll die Datenbankdateien lesen können. Der folgende Start in PowerShell 7 verwendet einen bereits sicher verwahrten zufälligen Schlüssel mit mindestens 32 Zeichen. Der Schlüssel gewährt die Projektleitung für alle Projekte dieses Dienstes.
 

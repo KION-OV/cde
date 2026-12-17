@@ -76,6 +76,8 @@ struct Projekt {
 fn init(db: &Connection) -> R<()> {
     db.execute_batch("PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS projekt(id INTEGER PRIMARY KEY, version INTEGER NOT NULL, data BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS rollenhistorie(projekt INTEGER NOT NULL,wer INTEGER NOT NULL,person TEXT NOT NULL,PRIMARY KEY(projekt,wer));
+CREATE TABLE IF NOT EXISTS bindung(projekt INTEGER NOT NULL,wer INTEGER NOT NULL,person TEXT NOT NULL,generation TEXT NOT NULL,PRIMARY KEY(projekt,wer),UNIQUE(projekt,person));
 CREATE TABLE IF NOT EXISTS zugang(projekt INTEGER, wer INTEGER, digest TEXT UNIQUE, PRIMARY KEY(projekt,wer));").map_err(err)
 }
 fn lesen(db: &Connection, id: usize) -> R<(usize, Projekt)> {
@@ -103,6 +105,11 @@ fn speichern(db: &Connection, id: usize, version: usize, p: &Projekt) -> R<()> {
             == 1,
         "Projekt geändert. Neu laden.",
     )
+}
+fn kennung(t: &str) -> bool {
+    t.len() == 64
+        && t.bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
 }
 fn zugang(db: &Connection, admin: &str, key: &str, id: usize) -> R<usize> {
     if hash(key.as_bytes()) == admin {
@@ -243,7 +250,15 @@ impl Projekt {
         self.vorher = None;
         Ok(())
     }
-    fn aktion(&mut self, db: &Connection, id: usize, a: usize, z: usize, q: &V) -> R<V> {
+    fn aktion(
+        &mut self,
+        db: &Connection,
+        id: usize,
+        a: usize,
+        z: usize,
+        q: &V,
+        online: bool,
+    ) -> R<V> {
         let op = feld(q, "op")?;
         let mut out = json!({});
         if op == "loesen" && a == 0 {
@@ -327,7 +342,61 @@ impl Projekt {
                     empfang: false,
                 });
             }
+            "verbinden" if online && a == 0 && f > 0 && f < r.firmen.len() => {
+                let person = feld(q, "person")?;
+                need(kennung(person), "Vollständige KIONOV-Kennung erforderlich")?;
+                let existing: usize = db
+                    .query_row(
+                        "SELECT count(*) FROM bindung WHERE projekt=?1 AND (wer=?2 OR person=?3)",
+                        params![id, f, person],
+                        |row| row.get(0),
+                    )
+                    .map_err(err)?;
+                need(
+                    existing == 0,
+                    "Rolle oder Person bereits verbunden. Zuerst ausdrücklich entziehen.",
+                )?;
+                db.execute(
+                    "DELETE FROM zugang WHERE projekt=?1 AND wer=?2",
+                    params![id, f],
+                )
+                .map_err(err)?;
+                db.execute(
+                    "INSERT OR IGNORE INTO rollenhistorie VALUES(?,?,?)",
+                    params![id, f, person],
+                )
+                .map_err(err)?;
+                let original: String = db
+                    .query_row(
+                        "SELECT person FROM rollenhistorie WHERE projekt=? AND wer=?",
+                        params![id, f],
+                        |row| row.get(0),
+                    )
+                    .map_err(err)?;
+                need(
+                    original == person,
+                    "Rolle gehört einer anderen Person. Eigenen Eintrag anlegen.",
+                )?;
+                db.execute(
+                    "INSERT INTO bindung VALUES(?,?,?,?)",
+                    params![id, f, person, token(db)?],
+                )
+                .map_err(err)?;
+                for e in self.site.iter_mut().filter(|e| e["f"] == f) {
+                    sperre(e, "Persönliche Bindung geändert")
+                }
+                r.rechte_version += 1
+            }
             "key" | "sperren" if a == 0 && f > 0 && f < r.firmen.len() => {
+                need(
+                    !online || op != "key",
+                    "Schlüsselanmeldung ist online gesperrt",
+                )?;
+                db.execute(
+                    "DELETE FROM bindung WHERE projekt=?1 AND wer=?2",
+                    params![id, f],
+                )
+                .map_err(err)?;
                 db.execute(
                     "DELETE FROM zugang WHERE projekt=? AND wer=?",
                     params![id, f],
@@ -345,6 +414,7 @@ impl Projekt {
                     .map_err(err)?;
                     out["key"] = json!(t)
                 } else {
+                    r.firmen[f].empfang = false;
                     r.firmen[f].ordner.clear()
                 }
                 r.rechte_version += 1
@@ -479,7 +549,11 @@ impl Projekt {
                 if art < 2 {
                     need(
                         db.query_row(
-                            "SELECT count(*) FROM zugang WHERE projekt=? AND wer=?",
+                            if online {
+                                "SELECT count(*) FROM bindung WHERE projekt=? AND wer=?"
+                            } else {
+                                "SELECT count(*) FROM zugang WHERE projekt=? AND wer=?"
+                            },
                             params![id, f],
                             |row| row.get::<_, usize>(0),
                         )
@@ -504,7 +578,11 @@ impl Projekt {
                 )?;
                 need(
                     db.query_row(
-                        "SELECT count(*) FROM zugang WHERE projekt=? AND wer=?",
+                        if online {
+                            "SELECT count(*) FROM bindung WHERE projekt=? AND wer=?"
+                        } else {
+                            "SELECT count(*) FROM zugang WHERE projekt=? AND wer=?"
+                        },
                         params![id, f],
                         |row| row.get::<_, usize>(0),
                     )
@@ -560,7 +638,11 @@ impl Projekt {
                 )?;
                 need(
                     db.query_row(
-                        "SELECT count(*) FROM zugang WHERE projekt=? AND wer=?",
+                        if online {
+                            "SELECT count(*) FROM bindung WHERE projekt=? AND wer=?"
+                        } else {
+                            "SELECT count(*) FROM zugang WHERE projekt=? AND wer=?"
+                        },
                         params![id, f],
                         |row| row.get::<_, usize>(0),
                     )
@@ -660,6 +742,32 @@ fn astra(mut sicht: V, frage: &str) -> R<V> {
 fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
     let op = feld(q, "op")?;
     let chef = hash(key.as_bytes()) == admin;
+    let person = key.strip_prefix("oidc:");
+    let online = person.is_some();
+    if let Some(subject) = person {
+        need(kennung(subject), "Unbekannte Identität")?;
+        if op == "verbinden" {
+            need(
+                txt(q, "person") != subject,
+                "Leitung kann sich keine zweite Rolle geben",
+            )?;
+        }
+        if op == "liste" {
+            let mut stmt=db.prepare("SELECT p.id,json_extract(CAST(p.data AS TEXT),'$.name'),b.generation FROM projekt p LEFT JOIN bindung b ON b.projekt=p.id AND b.person=?1 WHERE ?2 OR b.wer IS NOT NULL ORDER BY p.id").map_err(err)?;
+            let rows = stmt
+                .query_map(params![subject, chef], |row| {
+                    Ok((
+                        row.get::<_, usize>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                    ))
+                })
+                .map_err(err)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(err)?;
+            return Ok(json!({"admin":chef,"projekte":rows}));
+        }
+    }
     if op == "liste" {
         let mut stmt=db.prepare("SELECT id,json_extract(CAST(data AS TEXT),'$.name') FROM projekt WHERE ?1 OR id IN(SELECT projekt FROM zugang WHERE digest=?2) ORDER BY id").map_err(err)?;
         let items = stmt
@@ -710,7 +818,18 @@ fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(err)?;
-    let a = zugang(&tx, admin, key, id)?;
+    let a = if let Some(subject) = person.filter(|_| !chef) {
+        tx.query_row(
+            "SELECT wer FROM bindung WHERE projekt=?1 AND person=?2 AND generation=?3",
+            params![id, subject, txt(q, "_generation")],
+            |row| row.get::<_, usize>(0),
+        )
+        .optional()
+        .map_err(err)?
+        .ok_or("Projektzugriff entzogen")?
+    } else {
+        zugang(&tx, admin, key, id)?
+    };
     let (version, mut p) = lesen(&tx, id)?;
     let j = val(q, "j").unwrap_or(usize::MAX);
     let r = &p.r;
@@ -730,7 +849,31 @@ if r.sichtbar(a,j,0)&&p.publiziert(a,j,0){Some(json!({"datum":r.rev[j].zeit,"bla
 }).collect::<Vec<_>>();
             return Ok(json!({"version":version,"plaene":plaene,"docs":Datei::liste(&p.docs,r,a)}));
         }
-        "sicht" => return Ok(p.ansicht(id, a, z, version)),
+        "profil" if online => {
+            return Ok(
+                json!({"profil":hash(format!("{key}/{id}/{}",txt(q,"_generation")).as_bytes())}),
+            )
+        }
+        "sicht" => {
+            let mut result = p.ansicht(id, a, z, version);
+            if chef && online {
+                let mut stmt = tx
+                    .prepare("SELECT wer,person FROM bindung WHERE projekt=?")
+                    .map_err(err)?;
+                let bindings = stmt
+                    .query_map([id], |row| {
+                        Ok((
+                            row.get::<_, usize>(0)?.to_string(),
+                            row.get::<_, String>(1)?,
+                        ))
+                    })
+                    .map_err(err)?
+                    .collect::<Result<std::collections::BTreeMap<_, _>, _>>()
+                    .map_err(err)?;
+                result["bindungen"] = json!(bindings)
+            }
+            return Ok(result);
+        }
         "datei" if r.sichtbar(a, j, z) && p.publiziert(a, j, z) => return Ok(p.original(j)),
         "link" => {
             let t = feld(q, "link")?;
@@ -843,13 +986,18 @@ if r.sichtbar(a,j,0)&&p.publiziert(a,j,0){Some(json!({"datum":r.rev[j].zeit,"bla
         }
         return Ok(exchange);
     }
-    let out = p.aktion(&tx, id, a, z, q)?;
-    p.journal.push(json!({"wer":a,"op":op,"zeit":jetzt(),"version":version,"firma":q["f"],"ordner":q["ordner"],"zweck":z,"blatt":q["i"],"revision":q["j"]}));
+    let out = p.aktion(&tx, id, a, z, q, online)?;
+    p.journal.push(json!({"wer":a,"person":person,"zuordnung":if op=="verbinden"{txt(q,"person")}else{""},"op":op,"zeit":jetzt(),"version":version,"firma":q["f"],"ordner":q["ordner"],"zweck":z,"blatt":q["i"],"revision":q["j"]}));
     speichern(&tx, id, version, &p)?;
     tx.commit().map_err(err)?;
     Ok(out)
 }
-fn request(s: &TcpStream, path: &PathBuf, admin: &str) -> R<(&'static str, Vec<u8>)> {
+fn request(
+    s: &TcpStream,
+    path: &PathBuf,
+    admin: &str,
+    gate: Option<&str>,
+) -> R<(&'static str, Vec<u8>)> {
     let mut input = BufReader::new(s);
     let mut head = String::new();
     loop {
@@ -921,7 +1069,20 @@ fn request(s: &TcpStream, path: &PathBuf, admin: &str) -> R<(&'static str, Vec<u
     need(n < 210 << 20, "Anfrage zu groß")?;
     let mut db = Connection::open(path).map_err(err)?;
     db.busy_timeout(Duration::from_secs(8)).map_err(err)?;
-    if hash(key.as_bytes()) != admin {
+    let personal;
+    let key = if let Some(secret) = gate {
+        let user = header("X-CDE-Identity");
+        need(
+            hash(key.as_bytes()) == secret && kennung(user),
+            "KIONOV-Anmeldung erforderlich",
+        )?;
+        personal = format!("oidc:{user}");
+        personal.as_str()
+    } else {
+        need(!key.starts_with("oidc:"), "Zugang ungültig")?;
+        key
+    };
+    if gate.is_none() && hash(key.as_bytes()) != admin {
         need(
             db.query_row(
                 "SELECT count(*) FROM zugang WHERE digest=?",
@@ -940,7 +1101,21 @@ fn request(s: &TcpStream, path: &PathBuf, admin: &str) -> R<(&'static str, Vec<u
     Ok(("application/json", serde_json::to_vec(&v).map_err(err)?))
 }
 pub fn start(path: PathBuf) -> R<()> {
-    let key = if let Some(file) = std::env::var_os("CDE_ADMIN_FILE") {
+    let hosted = std::env::var_os("CDE_HOSTED").is_some();
+    let mut gate = None;
+    let key = if hosted {
+        let lead = std::env::var("CDE_LEAD_ID").map_err(|_| "KIONOV-Kennung der Leitung fehlt")?;
+        let secret = std::fs::read_to_string(
+            std::env::var_os("CDE_GATE_FILE").ok_or("Interner Zugang fehlt")?,
+        )
+        .map_err(err)?;
+        need(
+            kennung(&lead) && kennung(secret.trim()),
+            "Konfiguration der KIONOV-Anmeldung prüfen",
+        )?;
+        gate = Some(hash(secret.trim().as_bytes()));
+        format!("oidc:{lead}")
+    } else if let Some(file) = std::env::var_os("CDE_ADMIN_FILE") {
         std::fs::read_to_string(file)
             .map_err(err)?
             .trim()
@@ -965,10 +1140,11 @@ pub fn start(path: PathBuf) -> R<()> {
             let server = listener.clone();
             let db = &path;
             let digest = &admin;
+            let guard = gate.as_deref();
             scope.spawn(move||for mut s in server.incoming().flatten(){
 let _=s.set_read_timeout(Some(Duration::from_secs(30)));
 let _=s.set_write_timeout(Some(Duration::from_secs(60)));
-let (status,typ,b)=match request(&s,db,digest){Ok((t,b))=>("200 OK",t,b),Err(e)=>("400 Bad Request","application/json",json!({"error":e}).to_string().into_bytes())};
+let (status,typ,b)=match request(&s,db,digest,guard){Ok((t,b))=>("200 OK",t,b),Err(e)=>("400 Bad Request","application/json",json!({"error":e}).to_string().into_bytes())};
 let _=write!(s,"HTTP/1.1 {status}\r\nContent-Type: {typ}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src blob:; img-src blob: data:; frame-ancestors 'none'; base-uri 'none'\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",b.len()).and_then(|_|s.write_all(&b));
 });
         }
@@ -1054,5 +1230,76 @@ fn gemeinsamer_planlauf() -> R<()> {
         &json!({"op":"restore","archiv":archiv}),
     )?;
     assert_eq!(lesen(&other, 1)?.1.r.status(0, 2), 4);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn site_ruecklauf() -> R<()> {
+    // Der externe Abgleich ist optional und wird nie als echte Berechtigung installiert.
+    let Some(path) = std::env::var_os("CDE_SITE_PROBE") else {
+        return Ok(());
+    };
+    let root = PathBuf::from(path);
+    let read = |name: &str| std::fs::read(root.join(name)).map_err(err);
+    let bytes = read("manifest.json")?;
+    let manifest: V = serde_json::from_slice(&bytes).map_err(err)?;
+    let raw = read("snapshot.json")?;
+    let snapshot: V = serde_json::from_slice(&raw).map_err(err)?;
+    let png = read("plan.png")?;
+    let plan = Plan::oeffnen(&root.join("Testbau.kplan"), &AtomicBool::new(false))?;
+    assert_eq!(manifest["snapshotFileHash"], hash(&raw));
+    assert_eq!(snapshot["kplanDigest"], plan.bezug.digest);
+    assert_eq!(snapshot["planHash"], hash(&png));
+    assert_eq!(
+        manifest["request"]["snapshotHash"],
+        snapshot["snapshotHash"]
+    );
+    let folder = root.join("SITE");
+    let file = std::fs::read_dir(folder)
+        .map_err(err)?
+        .flatten()
+        .map(|d| d.path().join("site.draft.json"))
+        .find(|p| p.is_file())
+        .ok_or("SITE-Antwort fehlt")?;
+    let data = std::fs::read(&file).map_err(err)?;
+    let x: V = serde_json::from_slice(&data).map_err(err)?;
+    let photo = feld(&x["result"]["payload"]["observation"], "photo")?;
+    need(
+        photo.strip_prefix("sha256:").is_some_and(kennung),
+        "Bildhash fehlt",
+    )?;
+    assert_eq!(
+        hash(&std::fs::read(file.with_file_name(photo.replace(':', "-"))).map_err(err)?),
+        photo
+    );
+    let db = Connection::open_in_memory().map_err(err)?;
+    init(&db)?;
+    let mut r = Register::neu(false);
+    r.plan.push(Blatt::neu(
+        feld(&snapshot, "drawing")?,
+        "Test",
+        "Statik",
+        "",
+        "",
+    ));
+    r.firmen[2].ordner.push(("Statik".into(), [true, false]));
+    r.firmen[3].ordner.push(("Statik".into(), [true, false]));
+    r.eingang(0, 0, "A", png)?;
+    r.entscheiden(3, 0, 0, "Freigeben", "")?;
+    db.execute(
+        "INSERT INTO bindung VALUES(1,2,?,?)",
+        params![token(&db)?, token(&db)?],
+    )
+    .map_err(err)?;
+    let mut p = Projekt {
+        r,
+        quelle: Some(plan.bezug.clone()),
+        herkunft: vec![Some(plan.bezug)],
+        site: vec![json!({"manifest":manifest,"j":0,"f":2,"hash":hash(&bytes)})],
+        ..Default::default()
+    };
+    p.aktion(&db, 1, 0, 0, &json!({"op":"frage","antwort":x}), true)?;
+    assert_eq!(p.fragen.len(), 1);
     Ok(())
 }

@@ -7,5 +7,5 @@ http://{$CDE_DOMAIN}:8080 {
     request_body {
         max_size 220MB
     }
-    reverse_proxy 127.0.0.1:8971
+    reverse_proxy 127.0.0.1:8972
 }

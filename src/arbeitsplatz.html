@@ -10,20 +10,44 @@ input,textarea,select,button{font:inherit;color:inherit;max-width:100%;border:1p
 <header><strong><img src="/marke.png" width="32" alt="">KIONOV.cde</strong><div id="bar" class="row fill"></div></header>
 <section id="login"><small>GEMEINSAMER PROJEKTRAUM</small><h1>Anmelden</h1><form id="enter"><label for="key">Persönlicher Zugangsschlüssel</label><input id="key" type="password" required autocomplete="current-password"><button class="primary">Projekte öffnen</button></form></section>
 <div id="wrap" style="display:none"><nav id="nav"></nav><main id="main"></main><aside id="side"></aside></div>
-<footer><span id="notice" role="status">Bereit</span></footer><dialog id="dialog"><div id="message"></div><p><button onclick="this.closest('dialog').close()">Schließen</button></p></dialog>
+<footer><span id="notice" role="status">Bereit</span></footer><dialog id="dialog"><div id="message"></div><p><button id="close">Schließen</button></p></dialog>
 <script>
 'use strict'
 const $=s=>document.getElementById(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),num=id=>Number($(id).value),text=id=>$(id)?.value||'',stamp=t=>new Date(t*1000).toLocaleString('de-DE'),btn=(op,t,n='',primary=false)=>'<button type="button" class="'+(primary?'primary':'')+'" data-op="'+op+'" data-n="'+n+'">'+esc(t)+'</button>',field=(id,t,v='',type='text')=>'<label>'+esc(t)+'<input type="'+type+'" id="'+id+'" value="'+esc(v)+'"></label>',check=(name,n,t,yes)=>'<label><input type="checkbox" name="'+name+'" value="'+n+'" '+(yes?'checked':'')+'> '+esc(t)+'</label>',picked=n=>Array.from(document.querySelectorAll('input[name="'+n+'"]:checked'),e=>+e.value)
+const online=document.documentElement.dataset.kionov==='1'
+let identity=null
+$('close').onclick=()=>$('dialog').close()
+$('dialog').onclose=()=>{$('message').replaceChildren()}
+async function loginCall(path,body={}){
+ const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ if(!response.ok){if(path!=='/session')location.replace('/');throw Error('KIONOV-Anmeldung erforderlich')}
+ return response.json()
+}
+function identify(){
+ $('login').hidden=false
+ $('login').innerHTML='<small>KIONOV.cde</small><h1>Mit KIONOV anmelden</h1><p>Die Projektleitung verbindet deine persönliche Kennung mit einer Projektrolle.</p><a href="/login">KIONOV Login öffnen</a>'
+}
+async function startLogin(){
+ identify()
+ try{identity=await loginCall('/session')}catch{return}
+ await projects(Number(location.hash.slice(1).split('/')[0])||0)
+}
 let snapshotRaw=null;let key='',project=0,z=0,p={},list=[],tab=0,selected=-1,revision=-1,admin=false,urls=[],ai=null,previous=null,dirty=false
 const pages=['Planregister','Prüfung','Projektrechte','Verteiler','Ausgaben','PLAN und SITE','Projektarchiv','Arbeitsdateien'],roles=['Projektleitung','Fachbüro','Prüfung','Freigabe','Baustelle','Extern'],events=['Versuch','Bereitgestellt','Abgerufen','Bestätigt']
 const blatt=()=>p.blaetter?.find(b=>b.id===selected),rev=()=>blatt()?.rev.find(r=>r.id===revision)
 function notice(t,bad=false){$('notice').textContent=t;$('notice').className=bad?'warn':'ok'}
 function modal(t){$('message').textContent=t;$('dialog').showModal()}
-async function api(op,args={}){const r=await fetch('/api',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({op,id:project,z,version:p.version,...args})});const v=await r.json();if(!r.ok)throw Error(v.error);return v}
+async function api(op,args={}){const r=await fetch('/api',{method:'POST',headers:{...(online?{}:{Authorization:'Bearer '+key}),'Content-Type':'application/json'},body:JSON.stringify({op,id:project,z,version:p.version,...args})});if(online&&r.status===401){dirty=false;location.replace('/');throw Error('Kein Zugriff')}
+const v=await r.json();if(!r.ok)throw Error(v.error);return v}
 function guard(){return !dirty||confirm('Ungesicherte Eingaben verwerfen?')}
 function clear(){for(const url of urls)URL.revokeObjectURL(url);urls=[];dirty=false}
 async function projects(id){
 const v=await api('liste');list=v.projekte;admin=v.admin;project=id||list[0]?.[0]||0
+if(online&&!admin&&!list.length){
+ $('login').hidden=false;$('wrap').style.display='none'
+ $('login').innerHTML='<h1>Keine Projektrolle</h1><p>Nach der Zuordnung bitte abmelden und erneut anmelden.</p><p style="overflow-wrap:anywhere">Deine KIONOV-Kennung<br>'+esc(identity.person)+'</p>'+btn('logout','Abmelden')
+ return
+}
 $('login').hidden=true;$('wrap').style.display='';tab=0;selected=revision=-1;ai=previous=null
 await refresh()
 if(location.hash&&project&&$('link'))await act('link','')
@@ -31,7 +55,7 @@ if(location.hash&&project&&$('link'))await act('link','')
 async function refresh(){p=project?await api('sicht'):{};if(!blatt())selected=p.blaetter?.[0]?.id??-1;if(!rev())revision=blatt()?.rev.at(-1)?.id??-1;render()}
 function render(){
 clear()
-$('bar').innerHTML='<select aria-label="Projekt" id="projects">'+list.map(([i,t])=>'<option value="'+i+'" '+(project===i?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select><input placeholder="Plan suchen · Strg+K" id="search" class="fill"><select id="purpose" aria-label="Zweck"><option>Ausführung</option><option>Fachprüfung</option></select>'+btn('reload','Neu laden')+btn('logout','Abmelden')
+$('bar').innerHTML='<select aria-label="Projekt" id="projects">'+list.map(([i,t])=>'<option value="'+i+'" '+(project===i?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select><input placeholder="Plan suchen · Strg+K" id="search" class="fill"><select id="purpose" aria-label="Zweck"><option>Ausführung</option><option>Fachprüfung</option></select>'+btn('reload','Neu laden')+(online?btn('account','Mein Zugang'):'')+btn('logout','Abmelden')
 $('purpose').selectedIndex=z
 $('nav').innerHTML=pages.map((t,i)=>admin||i===0||i===4||(i===7&&p.rolle<4)||(i===1&&p.rolle<4)?'<button data-op="tab" data-n="'+i+'" class="'+(tab===i?'active':'')+'">'+t+'</button>':'').join('')+(admin?'<hr>'+btn('projects','Projekte verwalten'):'')
 $('side').innerHTML=''
@@ -58,7 +82,7 @@ r.notizen.map(n=>'<p>'+stamp(n.zeit)+' · S. '+n.seite+' ('+n.ort.join(', ')+') 
 field('seite','Seite',1,'number')+field('x','X (0–1)','','number')+field('y','Y (0–1)','','number')+'<textarea id="comment" placeholder="Anmerkung oder Entscheidungsgrund"></textarea><div class="row">'+btn('notiz','Anmerkung speichern')+(p.rolle===3?['Freigeben','Zurückgeben','Zurückziehen'].map((t,i)=>btn('entscheid',t,i)).join(''):'')+'</div></section>'
 }
 function rights(){
-return '<section>'+field('name','Firma und zuständige Person')+'<select id="rolle">'+roles.slice(1).map(t=>'<option>'+t+'</option>').join('')+'</select>'+btn('person','Ohne Rechte hinzufügen')+'</section>'+p.firmen.slice(1).map((f,n)=>{let i=n+1;return '<section><h2>'+esc(f.name)+'</h2><p>'+roles[f.rolle]+'</p>'+[...new Set([...p.blaetter.map(b=>b.ordner),...p.docs.map(d=>d.name.split('/')[0])])].map((o,j)=>{let a=f.ordner.find(x=>x[0]===o)?.[1];return '<div class="row"><strong>'+esc(o)+'</strong>'+check('bau'+i,j,'Ausführung',a?.[0])+check('pruefen'+i,j,'Fachprüfung',a?.[1])+btn('recht','Speichern',i+'-'+j)+'</div>'}).join('')+'<hr>'+btn('key','Neuen Zugangsschlüssel erstellen',i)+btn('sperren','Zugang und Rechte entziehen',i)+'</section>'}).join('')
+return '<section>'+field('name','Firma und zuständige Person')+'<select id="rolle">'+roles.slice(1).map(t=>'<option>'+t+'</option>').join('')+'</select>'+btn('person','Ohne Rechte hinzufügen')+'</section>'+p.firmen.slice(1).map((f,n)=>{let i=n+1;return '<section><h2>'+esc(f.name)+'</h2><p>'+roles[f.rolle]+'</p>'+[...new Set([...p.blaetter.map(b=>b.ordner),...p.docs.map(d=>d.name.split('/')[0])])].map((o,j)=>{let a=f.ordner.find(x=>x[0]===o)?.[1];return '<div class="row"><strong>'+esc(o)+'</strong>'+check('bau'+i,j,'Ausführung',a?.[0])+check('pruefen'+i,j,'Fachprüfung',a?.[1])+btn('recht','Speichern',i+'-'+j)+'</div>'}).join('')+'<hr>'+(online?(p.bindungen[i]?'<p>Verbundene KIONOV-Kennung<br><small>'+esc(p.bindungen[i])+'</small></p>':field('person'+i,'Verifizierte KIONOV-Kennung')+btn('verbinden','Mit Rolle verbinden',i)):btn('key','Neuen Zugangsschlüssel erstellen',i))+btn('sperren','Zugang und Rechte entziehen',i)+'</section>'}).join('')
 }
 function draft(){
 let v=p.entwurf
@@ -98,7 +122,27 @@ if(!pdf&&x===rev()&&tab===1)image.onclick=e=>{$('x').value=(e.offsetX/image.widt
 }}
 async function act(op,n){
 let i=selected,j=revision,args={},[k,f]=n.split('-').map(Number)
-if(op==='logout'){location.reload();return}
+if(op==='logout'){
+ if(!guard())return
+ dirty=false
+ if(online)await loginCall('/logout')
+ location.replace('/');return
+}
+if(op==='account'){
+ modal('KIONOV-Kennung · '+identity.person)
+ if(project)$('message').insertAdjacentHTML('beforeend','<p>Projekt '+project+' · '+esc(p.name)+'</p><p>Ein neuer Sync-Code ersetzt den bisherigen dieser Sitzung. Abmeldung beendet die Synchronisation.</p>'+btn('syncCode','Sync-Code erstellen')+btn('syncStop','Sync beenden'))
+ return
+}
+if(op==='syncCode'||op==='syncStop'){
+ const x=await loginCall('/sync',{id:project,issue:op==='syncCode',revoke:op==='syncStop'})
+ $('message').textContent=x.token?'Code für den Windows-Starter · höchstens bis '+stamp(x.until)+' · '+x.token:'Synchronisation dieser Sitzung für das Projekt beendet.'
+ return
+}
+if(op==='verbinden'){
+ const person=text('person'+k).trim()
+ if(!confirm('Geprüfte Person '+person+' mit '+p.firmen[k].name+' als '+roles[p.firmen[k].rolle]+' verbinden?'))return
+ args={f:k,person}
+}
 if(op==='reload'){if(guard())await refresh();return}
 if(op==='projects'||op==='tab'){if(guard()){tab=op==='projects'?8:+n;render()}return}
 if(op==='choose'||op==='revision'){if(!guard())return;if(op==='choose'){selected=+n;revision=blatt().rev.at(-1)?.id??-1;tab=0}else revision=+n;render();return}
@@ -172,4 +216,14 @@ document.onchange=e=>{if(e.target.id==='projects'){if(guard())run(projects(num('
 document.oninput=e=>{if(e.target.id==='snapshot'){snapshotRaw=null;$('transfer').checked=false}if(e.target.id==='target')$('transfer').checked=false;if(e.target.id==='search'){if(tab!==0){if(!guard())return;const t=text('search');tab=0;render();$('search').focus();$('search').value=t}for(const tr of document.querySelectorAll('tr[data-i]'))tr.hidden=!tr.textContent.toLowerCase().includes(text('search').toLowerCase())}else if(e.target.closest('main'))dirty=true}
 document.onkeydown=e=>{if(e.ctrlKey&&e.key==='k'&&$('search')){e.preventDefault();$('search').focus()}if(e.key==='Escape'&&$('search')){$('search').value='';for(const tr of document.querySelectorAll('tr[data-i]'))tr.hidden=false}if(e.key==='Enter'&&e.target.matches('tr[data-i]'))e.target.click();if(e.key==='ArrowDown'&&e.target.id==='search')document.querySelector('tr[data-i]:not([hidden])')?.focus()}
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}}
+if(online){
+ run(startLogin())
+ setInterval(async()=>{
+  if(!identity||!project)return
+  try{
+   const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'profil',id:project,z:0})})
+   if(!r.ok){dirty=false;location.replace('/')}
+  }catch{notice('Offline · Berechtigungen bei der nächsten Verbindung erneut prüfen.',true)}
+ },60000)
+}
 </script></html>

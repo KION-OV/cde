@@ -202,6 +202,9 @@ impl Client {
             "Offline · lokale Änderungen bleiben erhalten",
         )?;
         let v: V = serde_json::from_slice(&out.stdout).map_err(err)?;
+        if v["denied"] == true || v["error"] == "Projektzugriff entzogen" {
+            return Err("KIONOV-Zugriff beendet".into());
+        }
         if let Some(e) = v["error"].as_str() {
             return Err(e.into());
         }
@@ -339,6 +342,9 @@ impl Client {
         let mut errors = 0;
         for path in paths {
             if let Err(e) = self.abgleich(&path, latest.get(&path).copied(), &mut version, false) {
+                if e == "KIONOV-Zugriff beendet" {
+                    return Err(e);
+                }
                 eprintln!("{path} · {e}");
                 errors += 1
             }
@@ -353,6 +359,9 @@ impl Client {
             let rel = format!("Ausgaben/{}/{}", t["blatt"], name);
             published.insert(rel.clone());
             if let Err(e) = self.abgleich(&rel, Some(t), &mut version, true) {
+                if e == "KIONOV-Zugriff beendet" {
+                    return Err(e);
+                }
                 eprintln!("{rel} · {e}");
                 errors += 1
             }
@@ -418,7 +427,19 @@ pub fn start(root: PathBuf, einmal: bool) -> R<()> {
     }
     let db = rusqlite::Connection::open(index).map_err(err)?;
     db.execute_batch("PRAGMA locking_mode=EXCLUSIVE;CREATE TABLE IF NOT EXISTS profil(id INTEGER PRIMARY KEY,bezug TEXT);CREATE TABLE IF NOT EXISTS stand(name TEXT PRIMARY KEY,n INTEGER,digest TEXT);").map_err(err)?;
-    let bind = hash(format!("{url}/{id}/{}", hash(key.as_bytes())).as_bytes());
+    let c = Client { url, id, root, db };
+    let identity = if key.starts_with("cdesync_") {
+        let info = c.api("profil", json!({}))?;
+        info["profil"]
+            .as_str()
+            .filter(|s| s.starts_with("sha256:") && s.len() == 71)
+            .ok_or("Keine bestätigte KIONOV-Identität")?
+            .to_owned()
+    } else {
+        hash(key.as_bytes())
+    };
+    let bind = hash(format!("{}/{id}/{identity}", c.url).as_bytes());
+    let db = &c.db;
     db.execute("INSERT OR IGNORE INTO profil VALUES(1,?)", [&bind])
         .map_err(err)?;
     let saved: String = db
@@ -428,11 +449,10 @@ pub fn start(root: PathBuf, einmal: bool) -> R<()> {
         bind == saved,
         "Anderer Zugang oder anderes Projekt. Neuen leeren Ordner wählen.",
     )?;
-    ordner(&root.join("Arbeit"))?;
-    let c = Client { url, id, root, db };
+    ordner(&c.root.join("Arbeit"))?;
     loop {
         let result = c.lauf();
-        if einmal {
+        if einmal || matches!(&result,Err(e) if e=="KIONOV-Zugriff beendet") {
             return result;
         }
         match result {
