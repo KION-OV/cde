@@ -56,7 +56,7 @@ pub fn export(
     }
     let raw = fs::read(path).map_err(fehler)?;
     let id = id.ok_or("Blatt wählen")?;
-    let manifest = manifest(&p.bezug, r, Some(id), f, &raw)?;
+    let manifest = manifest(&p.bezug, r, Some(id), f, &raw, false)?;
     let png = &r.rev[id].datei.0;
     let dir = Path::new(ziel);
     fs::create_dir(dir).map_err(fehler)?;
@@ -90,6 +90,7 @@ pub fn manifest(
     id: Option<usize>,
     f: usize,
     raw: &[u8],
+    transfer: bool,
 ) -> Result<Vec<u8>, String> {
     if raw.len() > 4 << 20 {
         return Err("Snapshot größer als 4 MiB".into());
@@ -155,7 +156,7 @@ pub fn manifest(
         )
         .map_err(fehler)?;
     let q = json!({"schemaVersion":"kionov.plan-handoff/1","source":"KIONOV.plan","appId":"site","projectId":s.project_id,"modelId":s.model_id,"revisionId":s.revision_id,"snapshotHash":s.snapshot_hash,"focus":focus,"scope":"releasedPackage","tool":"draftQuestion","operationId":op,"release":{"use":"construction","issue":format!("{} {} · {}",b.nr,rev.label,r.firmen[f].name),"via":"KIONOV.cde"}});
-    let manifest=serde_json::to_vec_pretty(&json!({"request":q,"fetchedAt":start,"expiresAt":end,"allowed":true,"transfer":false,"snapshotFileHash":hash(&raw)})).map_err(fehler)?;
+    let manifest=serde_json::to_vec_pretty(&json!({"request":q,"fetchedAt":start,"expiresAt":end,"allowed":true,"transfer":transfer,"snapshotFileHash":hash(&raw)})).map_err(fehler)?;
     if manifest.len() > 1 << 20 {
         return Err("Manifest größer als 1 MiB".into());
     }
@@ -196,7 +197,7 @@ pub fn auftrag(
     {
         return Err("Veralteter oder unvollständiger PLAN-Bezug".into());
     }
-    if !q.as_object().is_some_and(|o| o.len() == 10)
+    if !q.as_object().is_some_and(|o| o.len() == 11)
         || q["appId"] != "cde"
         || q["scope"] != "drawingRegister"
         || q["tool"] != "prepareIssue"

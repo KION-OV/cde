@@ -4,6 +4,7 @@ use crate::{
     qr,
     register::*,
     site,
+    sync::Datei,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -66,6 +67,8 @@ struct Projekt {
     dateien: Vec<String>,
     entwurf: Option<Vorschau>,
     vorher: Option<Vorschau>,
+    #[serde(default)]
+    docs: Vec<Datei>,
     site: Vec<V>,
     fragen: Vec<V>,
     journal: Vec<V>,
@@ -117,9 +120,15 @@ fn zugang(db: &Connection, admin: &str, key: &str, id: usize) -> R<usize> {
 fn link(p: usize, i: usize, digest: &str) -> String {
     format!("{p}/{i}/{}", &digest[7..23])
 }
+fn sperre(e: &mut V, grund: &str) {
+    if e["entzogen"].is_null() {
+        e["entzogen"] = json!({"zeit":jetzt(),"grund":grund})
+    }
+}
 impl Projekt {
     fn gueltig(&self) -> bool {
-        self.r.pruefen()
+        self.docs.iter().all(|d| d.pruefen(&self.r))
+            && self.r.pruefen()
             && self.herkunft.len() == self.r.rev.len()
             && self.dateien.len() == self.r.rev.len()
             && self.r.firmen.iter().skip(1).all(|f| f.rolle != 0)
@@ -184,12 +193,14 @@ impl Projekt {
             }
         }
         let mut v = json!({"id":id,"name":self.name,"wer":r.firmen[a].name,"rolle":rolle,"version":version,"blaetter":blaetter,"pakete":pakete,"ki":std::env::var("CDE_AI_MODEL").is_ok()});
+        v["docs"] = Datei::liste(&self.docs, r, a);
         if a == 0 {
             v["firmen"] = json!(r.firmen);
             v["quelle"] = json!(self.quelle);
             v["bindung"] = json!(self.bindung);
             v["entwurf"] = json!(self.entwurf);
             v["fragen"] = json!(self.fragen);
+            v["site"] = json!(self.site);
             v["journal"] = json!(self.journal.iter().rev().take(50).collect::<Vec<_>>());
         }
         v
@@ -222,6 +233,11 @@ impl Projekt {
             "Fremdes PLAN-Projekt",
         )?;
         self.objekte = p.teile.into_iter().map(|t| t.token).collect();
+        if self.quelle.as_ref() != Some(&p.bezug) {
+            for e in &mut self.site {
+                sperre(e, "PLAN-Wechsel")
+            }
+        }
         self.quelle = Some(p.bezug);
         self.entwurf = None;
         self.vorher = None;
@@ -239,6 +255,9 @@ impl Projekt {
         if op == "plan" && a == 0 {
             self.plan(db, q)?;
             return Ok(out);
+        }
+        if op == "binden" && std::env::var_os("CDE_HOSTED").is_some() {
+            return Err("Persönlichen PLAN-Auftrag am Einzelplatz öffnen oder eigenständigen Auftrag verwenden".into());
         }
         if op == "binden" && a == 0 {
             let b = Self::quelle_lesen(db, q)?.bezug;
@@ -265,6 +284,7 @@ impl Projekt {
         let k = val(q, "k").unwrap_or(usize::MAX);
         let sicht = r.sichtbar(a, j, z);
         match op {
+            "syncPut" => out = Datei::speichern(&mut self.docs, r, a, q)?,
             "blatt" if a == 0 => {
                 let nr = feld(q, "nr")?;
                 let ordner = feld(q, "ordner")?;
@@ -313,6 +333,9 @@ impl Projekt {
                     params![id, f],
                 )
                 .map_err(err)?;
+                for e in self.site.iter_mut().filter(|e| e["f"] == f) {
+                    sperre(e, "Zugang geändert")
+                }
                 if op == "key" {
                     let t = token(db)?;
                     db.execute(
@@ -328,6 +351,14 @@ impl Projekt {
             }
             "recht" if a == 0 && f > 0 && f < r.firmen.len() => {
                 let o = feld(q, "ordner")?;
+                if q["bau"] != true {
+                    for e in self.site.iter_mut().filter(|e| e["f"] == f) {
+                        let idx = val(e, "j")?;
+                        if r.rev.get(idx).is_some_and(|t| r.plan[t.blatt].ordner == o) {
+                            sperre(e, "Ordnerrecht entzogen")
+                        }
+                    }
+                }
                 let rights = &mut r.firmen[f].ordner;
                 rights.retain(|(n, _)| n != o);
                 rights.push((o.into(), [q["bau"] == true, q["pruefen"] == true]));
@@ -359,7 +390,33 @@ impl Projekt {
                     zeit: jetzt(),
                 })
             }
-            "entscheid" if sicht => r.entscheiden(a, j, z, feld(q, "aktion")?, txt(q, "text"))?,
+            "entscheid" if sicht => {
+                r.entscheiden(a, j, z, feld(q, "aktion")?, txt(q, "text"))?;
+                if z == 0 {
+                    for e in &mut self.site {
+                        let idx = val(e, "j")?;
+                        if r.rev
+                            .get(idx)
+                            .is_none_or(|t| r.plan[t.blatt].gilt[0] != Some(idx))
+                        {
+                            sperre(e, "Ausführungsstand geändert")
+                        }
+                    }
+                }
+            }
+            "siteEntzug" if a == 0 => {
+                let e = self
+                    .site
+                    .iter_mut()
+                    .find(|e| {
+                        e["manifest"]["request"]["operationId"] == q["operationId"]
+                            && e["f"] == f
+                            && e["j"] == j
+                    })
+                    .ok_or("Ausgabe fehlt")?;
+                sperre(e, "Übertragung ausdrücklich entzogen");
+                out["hash"] = e["hash"].clone()
+            }
             "vorschau" if a == 0 => {
                 let empfaenger: Vec<usize> =
                     serde_json::from_value(q["firmen"].clone()).map_err(err)?;
@@ -456,7 +513,9 @@ impl Projekt {
                     "Projektzugang fehlt",
                 )?;
                 let raw = q["snapshot"].as_str().ok_or("Snapshot fehlt")?.as_bytes();
-                let bytes = site::manifest(quelle, r, Some(j), f, raw)?;
+                let transfer = q["transfer"] == true;
+                need(z == 0, "Für SITE den Zweck Ausführung wählen")?;
+                let bytes = site::manifest(quelle, r, Some(j), f, raw, transfer)?;
                 let m: V = serde_json::from_slice(&bytes).map_err(err)?;
                 need(
                     !self.site.iter().any(|e| {
@@ -465,8 +524,13 @@ impl Projekt {
                     }),
                     "Zeitstempel muss neuer sein. Bitte erneut ausgeben.",
                 )?;
+                for e in self.site.iter_mut().filter(|e| {
+                    e["f"] == f && e["manifest"]["request"]["focus"][0] == m["request"]["focus"][0]
+                }) {
+                    sperre(e, "Neuere Ausgabe")
+                }
                 self.site
-                    .push(json!({"manifest":m,"j":j,"f":f,"hash":hash(&bytes)}));
+                    .push(json!({"manifest":m,"j":j,"f":f,"hash":hash(&bytes),"wer":a}));
                 out = json!({"manifest":String::from_utf8(bytes).map_err(err)?,"snapshot":q["snapshot"],"png":r.rev[j].datei,"hash":self.site.last().unwrap()["hash"]})
             }
             "frage" if a == 0 => {
@@ -482,6 +546,36 @@ impl Projekt {
                 let j = val(eintrag, "j")?;
                 need(j < r.rev.len(), "Unbekannte Revision")?;
                 let f = val(eintrag, "f")?;
+                let m = &eintrag["manifest"];
+                let now: String = db
+                    .query_row("SELECT datetime('now')", [], |row| row.get(0))
+                    .map_err(err)?;
+                need(
+                    eintrag["entzogen"].is_null()
+                        && m["allowed"] == true
+                        && m["transfer"] == true
+                        && txt(m, "fetchedAt") <= now.as_str()
+                        && now.as_str() < txt(m, "expiresAt"),
+                    "Übertragung nicht erlaubt, entzogen oder abgelaufen",
+                )?;
+                need(
+                    db.query_row(
+                        "SELECT count(*) FROM zugang WHERE projekt=? AND wer=?",
+                        params![id, f],
+                        |row| row.get::<_, usize>(0),
+                    )
+                    .map_err(err)?
+                        == 1,
+                    "Projektzugang gesperrt",
+                )?;
+                if let Some(path) = std::env::var_os("KIONOV_SITE_RIGHTS") {
+                    need(
+                        std::fs::read_to_string(path).is_ok_and(|s| {
+                            s.lines().any(|line| line.trim() == txt(eintrag, "hash"))
+                        }),
+                        "Unabhängige SITE-Berechtigung fehlt",
+                    )?;
+                }
                 need(
                     r.sichtbar(f, j, 0)
                         && self.herkunft[j] == self.quelle
@@ -506,6 +600,7 @@ impl Projekt {
                         && !self.fragen.iter().any(|e| e["request"] == *req),
                     "SITE-Rückgabe ungültig oder doppelt",
                 )?;
+                feld(ob, "target")?;
                 feld(ob, "question")?;
                 self.fragen.push(x.clone())
             }
@@ -596,7 +691,10 @@ fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
                 hash(data.as_bytes()) == q["archiv"]["hash"],
                 "Archivprüfwert weicht ab",
             )?;
-            let p: Projekt = serde_json::from_str(data).map_err(err)?;
+            let mut p: Projekt = serde_json::from_str(data).map_err(err)?;
+            for e in &mut p.site {
+                sperre(e, "Wiederhergestelltes Projekt")
+            }
             need(p.gueltig(), "Archiv oder Original beschädigt")?;
             p
         };
@@ -617,6 +715,21 @@ fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
     let j = val(q, "j").unwrap_or(usize::MAX);
     let r = &p.r;
     match op {
+        "syncGet" => {
+            let d = p
+                .docs
+                .get(val(q, "n")?)
+                .filter(|d| Datei::erlaubt(r, a, &d.name, false) && d.bytes.is_some())
+                .ok_or("Kein Dateizugriff")?;
+            return Ok(json!({"bytes":d.bytes,"name":d.name}));
+        }
+        "syncStatus" => {
+            let plaene=r.plan.iter().enumerate().filter_map(|(i,b)|{
+let j=b.gilt[0]?;
+if r.sichtbar(a,j,0)&&p.publiziert(a,j,0){Some(json!({"datum":r.rev[j].zeit,"blatt":i,"nr":b.nr,"datei":p.dateien[j],"n":j,"hash":r.rev[j].digest}))}else{None}
+}).collect::<Vec<_>>();
+            return Ok(json!({"version":version,"plaene":plaene,"docs":Datei::liste(&p.docs,r,a)}));
+        }
         "sicht" => return Ok(p.ansicht(id, a, z, version)),
         "datei" if r.sichtbar(a, j, z) && p.publiziert(a, j, z) => return Ok(p.original(j)),
         "link" => {
@@ -687,7 +800,7 @@ fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
             feld(req, k)?;
         }
         need(
-            req.as_object().is_some_and(|m| m.len() == 10)
+            req.as_object().is_some_and(|m| m.len() == 11)
                 && req["source"] == "KIONOV.plan"
                 && req["schemaVersion"] == "kionov.plan-handoff/1"
                 && req["appId"] == "cde"
@@ -756,6 +869,15 @@ fn request(s: &TcpStream, path: &PathBuf, admin: &str) -> R<(&'static str, Vec<u
         }
         head += &line
     }
+    if head.starts_with("GET /sync.ps1 HTTP/") {
+        return Ok((
+            "application/octet-stream",
+            include_bytes!("../Werkzeuge/KIONOV-Sync.ps1").to_vec(),
+        ));
+    }
+    if head.starts_with("GET /health HTTP/") {
+        return Ok(("text/plain", b"OK".to_vec()));
+    }
     if head.starts_with("GET /inter.ttf HTTP/") {
         return Ok((
             "font/ttf",
@@ -818,9 +940,16 @@ fn request(s: &TcpStream, path: &PathBuf, admin: &str) -> R<(&'static str, Vec<u
     Ok(("application/json", serde_json::to_vec(&v).map_err(err)?))
 }
 pub fn start(path: PathBuf) -> R<()> {
-    let key = std::env::var("CDE_ADMIN_KEY").map_err(|_| {
-        "CDE_ADMIN_KEY fehlt. Zufälligen Schlüssel mit mindestens 32 Zeichen setzen."
-    })?;
+    let key = if let Some(file) = std::env::var_os("CDE_ADMIN_FILE") {
+        std::fs::read_to_string(file)
+            .map_err(err)?
+            .trim()
+            .to_owned()
+    } else {
+        std::env::var("CDE_ADMIN_KEY").map_err(|_| {
+            "CDE_ADMIN_KEY fehlt. Zufälligen Schlüssel mit mindestens 32 Zeichen setzen."
+        })?
+    };
     need(key.len() >= 32, "CDE_ADMIN_KEY zu kurz")?;
     let admin = hash(key.as_bytes());
     let db = Connection::open(&path).map_err(err)?;

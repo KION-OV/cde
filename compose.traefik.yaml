@@ -1,0 +1,38 @@
+# Bestehender KIONOV-Host. Kein eigener HTTP- oder HTTPS-Port auf dem Host.
+services:
+  cde:
+    build: .
+    restart: unless-stopped
+    environment:
+      CDE_URL: https://${CDE_DOMAIN:?Domain fehlt}/
+    secrets:
+      - leitung
+    volumes:
+      - projekt:/data
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=256m
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      dokploy-network:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME}-gateway
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    network_mode: service:cde
+    depends_on:
+      - cde
+    environment:
+      CDE_DOMAIN: ${CDE_DOMAIN:?Domain fehlt}
+    volumes:
+      - ./Caddyfile.traefik:/etc/caddy/Caddyfile:ro
+secrets:
+  leitung:
+    file: ${CDE_ADMIN_FILE:?Externe Schlüsseldatei fehlt}
+volumes:
+  projekt:
+networks:
+  dokploy-network:
+    external: true

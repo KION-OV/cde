@@ -1,0 +1,37 @@
+services:
+  cde:
+    build: .
+    restart: unless-stopped
+    environment:
+      CDE_URL: https://${CDE_DOMAIN:?Domain fehlt}/
+    secrets:
+      - leitung
+    volumes:
+      - projekt:/data
+    ports:
+      - "80:80"
+      - "443:443"
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=256m
+    security_opt:
+      - no-new-privileges:true
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    network_mode: service:cde
+    depends_on:
+      - cde
+    environment:
+      CDE_DOMAIN: ${CDE_DOMAIN:?Domain fehlt}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - zertifikate:/data
+      - caddy_config:/config
+secrets:
+  leitung:
+    file: ${CDE_ADMIN_FILE:?Externe Schlüsseldatei fehlt}
+volumes:
+  projekt:
+  zertifikate:
+  caddy_config:

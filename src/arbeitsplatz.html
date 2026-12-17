@@ -14,8 +14,8 @@ input,textarea,select,button{font:inherit;color:inherit;max-width:100%;border:1p
 <script>
 'use strict'
 const $=s=>document.getElementById(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),num=id=>Number($(id).value),text=id=>$(id)?.value||'',stamp=t=>new Date(t*1000).toLocaleString('de-DE'),btn=(op,t,n='',primary=false)=>'<button type="button" class="'+(primary?'primary':'')+'" data-op="'+op+'" data-n="'+n+'">'+esc(t)+'</button>',field=(id,t,v='',type='text')=>'<label>'+esc(t)+'<input type="'+type+'" id="'+id+'" value="'+esc(v)+'"></label>',check=(name,n,t,yes)=>'<label><input type="checkbox" name="'+name+'" value="'+n+'" '+(yes?'checked':'')+'> '+esc(t)+'</label>',picked=n=>Array.from(document.querySelectorAll('input[name="'+n+'"]:checked'),e=>+e.value)
-let key='',project=0,z=0,p={},list=[],tab=0,selected=-1,revision=-1,admin=false,urls=[],ai=null,previous=null,dirty=false
-const pages=['Planregister','Prüfung','Projektrechte','Verteiler','Ausgaben','PLAN und SITE','Projektarchiv'],roles=['Projektleitung','Fachbüro','Prüfung','Freigabe','Baustelle','Extern'],events=['Versuch','Bereitgestellt','Abgerufen','Bestätigt']
+let snapshotRaw=null;let key='',project=0,z=0,p={},list=[],tab=0,selected=-1,revision=-1,admin=false,urls=[],ai=null,previous=null,dirty=false
+const pages=['Planregister','Prüfung','Projektrechte','Verteiler','Ausgaben','PLAN und SITE','Projektarchiv','Arbeitsdateien'],roles=['Projektleitung','Fachbüro','Prüfung','Freigabe','Baustelle','Extern'],events=['Versuch','Bereitgestellt','Abgerufen','Bestätigt']
 const blatt=()=>p.blaetter?.find(b=>b.id===selected),rev=()=>blatt()?.rev.find(r=>r.id===revision)
 function notice(t,bad=false){$('notice').textContent=t;$('notice').className=bad?'warn':'ok'}
 function modal(t){$('message').textContent=t;$('dialog').showModal()}
@@ -33,11 +33,11 @@ function render(){
 clear()
 $('bar').innerHTML='<select aria-label="Projekt" id="projects">'+list.map(([i,t])=>'<option value="'+i+'" '+(project===i?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select><input placeholder="Plan suchen · Strg+K" id="search" class="fill"><select id="purpose" aria-label="Zweck"><option>Ausführung</option><option>Fachprüfung</option></select>'+btn('reload','Neu laden')+btn('logout','Abmelden')
 $('purpose').selectedIndex=z
-$('nav').innerHTML=pages.map((t,i)=>admin||i===0||i===4||(i===1&&p.rolle<4)?'<button data-op="tab" data-n="'+i+'" class="'+(tab===i?'active':'')+'">'+t+'</button>':'').join('')+(admin?'<hr>'+btn('projects','Projekte verwalten'):'')
+$('nav').innerHTML=pages.map((t,i)=>admin||i===0||i===4||(i===7&&p.rolle<4)||(i===1&&p.rolle<4)?'<button data-op="tab" data-n="'+i+'" class="'+(tab===i?'active':'')+'">'+t+'</button>':'').join('')+(admin?'<hr>'+btn('projects','Projekte verwalten'):'')
 $('side').innerHTML=''
-if(!project||tab===7){$('main').innerHTML='<h1>Projekte</h1><section>'+field('name','Projektname')+btn('neu','Projekt anlegen','',true)+'</section><section><h2>Archiv als neues Projekt öffnen</h2>'+field('restore','Archivdatei','','file')+btn('restore','Geprüfte Kopie anlegen')+'</section>';return}
+if(!project||tab===8){$('main').innerHTML='<h1>Projekte</h1><section>'+field('name','Projektname')+btn('neu','Projekt anlegen','',true)+'</section><section><h2>Archiv als neues Projekt öffnen</h2>'+field('restore','Archivdatei','','file')+btn('restore','Geprüfte Kopie anlegen')+'</section>';return}
 const b=blatt(),r=rev()
-$('main').innerHTML='<small>'+esc(p.name)+' / '+esc($('purpose').value)+'</small><h1>'+pages[tab]+'</h1>'+[register,review,rights,draft,issues,exchange,archive][tab]()
+$('main').innerHTML='<small>'+esc(p.name)+' / '+esc($('purpose').value)+'</small><h1>'+pages[tab]+'</h1>'+[register,review,rights,draft,issues,exchange,archive,documents][tab]()
 $('side').innerHTML='<small>AUSWAHL</small><h2>'+esc(b?b.nr+' · '+b.titel:'Keine Auswahl')+'</h2><p>'+esc(r?'Revision '+r.label+' · '+r.datei:'')+'</p><small>'+esc(r?.hash)+'</small><p>'+esc(r?.quelle?.revision||'PLAN-Bezug offen')+'</p><hr><h2 class="accent">✧ Astra</h2><small>'+(p.ki?'Lokales KI-Modell · Aufruf nur auf Wunsch':'Lokale Regeln · kein KI-Modell')+'</small><p>'+esc(admin?(p.entwurf?.offen.join(' · ')||'Auswahl und Berechtigungen im Verteiler prüfen.'):roles[p.rolle]+' · '+p.wer)+'</p>'+(admin?btn('tab','Verteiler vorbereiten',3):'')+(p.ki?'<p><textarea id="question" placeholder="Welche Unterlagen fehlen?"></textarea></p>'+btn('astra','Vorschlag erstellen')+'<div id="proposal"></div>':'')
 showAI()
 notice(p.wer+' · '+roles[p.rolle]+' · Projektversion '+p.version)
@@ -58,7 +58,7 @@ r.notizen.map(n=>'<p>'+stamp(n.zeit)+' · S. '+n.seite+' ('+n.ort.join(', ')+') 
 field('seite','Seite',1,'number')+field('x','X (0–1)','','number')+field('y','Y (0–1)','','number')+'<textarea id="comment" placeholder="Anmerkung oder Entscheidungsgrund"></textarea><div class="row">'+btn('notiz','Anmerkung speichern')+(p.rolle===3?['Freigeben','Zurückgeben','Zurückziehen'].map((t,i)=>btn('entscheid',t,i)).join(''):'')+'</div></section>'
 }
 function rights(){
-return '<section>'+field('name','Firma und zuständige Person')+'<select id="rolle">'+roles.slice(1).map(t=>'<option>'+t+'</option>').join('')+'</select>'+btn('person','Ohne Rechte hinzufügen')+'</section>'+p.firmen.slice(1).map((f,n)=>{let i=n+1;return '<section><h2>'+esc(f.name)+'</h2><p>'+roles[f.rolle]+'</p>'+[...new Set(p.blaetter.map(b=>b.ordner))].map((o,j)=>{let a=f.ordner.find(x=>x[0]===o)?.[1];return '<div class="row"><strong>'+esc(o)+'</strong>'+check('bau'+i,j,'Ausführung',a?.[0])+check('pruefen'+i,j,'Fachprüfung',a?.[1])+btn('recht','Speichern',i+'-'+j)+'</div>'}).join('')+'<hr>'+btn('key','Neuen Zugangsschlüssel erstellen',i)+btn('sperren','Zugang und Rechte entziehen',i)+'</section>'}).join('')
+return '<section>'+field('name','Firma und zuständige Person')+'<select id="rolle">'+roles.slice(1).map(t=>'<option>'+t+'</option>').join('')+'</select>'+btn('person','Ohne Rechte hinzufügen')+'</section>'+p.firmen.slice(1).map((f,n)=>{let i=n+1;return '<section><h2>'+esc(f.name)+'</h2><p>'+roles[f.rolle]+'</p>'+[...new Set([...p.blaetter.map(b=>b.ordner),...p.docs.map(d=>d.name.split('/')[0])])].map((o,j)=>{let a=f.ordner.find(x=>x[0]===o)?.[1];return '<div class="row"><strong>'+esc(o)+'</strong>'+check('bau'+i,j,'Ausführung',a?.[0])+check('pruefen'+i,j,'Fachprüfung',a?.[1])+btn('recht','Speichern',i+'-'+j)+'</div>'}).join('')+'<hr>'+btn('key','Neuen Zugangsschlüssel erstellen',i)+btn('sperren','Zugang und Rechte entziehen',i)+'</section>'}).join('')
 }
 function draft(){
 let v=p.entwurf
@@ -68,11 +68,15 @@ function issues(){
 return p.pakete.map(t=>'<section><h2>Paket '+(t.id+1)+' · '+esc(t.name)+'</h2><small>'+esc(t.hash)+'</small><p>'+esc(t.inhalt.join(' · '))+'</p><p>'+esc(t.text)+'</p>'+t.log.map(e=>'<p>'+events[e.art]+' · '+stamp(e.zeit)+'</p>').join('')+'<div class="row">'+(admin?(t.status<2?btn(t.status?'bereit':'versuch',t.status?'Für Empfänger bereitstellen':'Ausgabeversuch beginnen',t.id+'-'+t.firma):''):btn('abruf','Paket abrufen',t.id+'-'+t.firma)+(t.status===3?btn('bestaetigen','Empfang ausdrücklich bestätigen',t.id+'-'+t.firma):''))+btn('beleg','Protokoll sichern',t.id+'-'+t.firma)+'</div><div id="downloads'+t.id+'"></div></section>').join('')||'Keine Ausgaben vorhanden.'
 }
 
-function exchange(){
+function exchange(){snapshotRaw=null;
 let q=p.bindung||{}
 return '<section><h2>KIONOV.plan</h2><p>'+esc(p.quelle?.revision||'Noch kein Modell')+'</p><small>'+esc(p.quelle?.digest)+'</small><p>Für die Verknüpfung und vor Rückgabe die aktuelle Quelle auswählen.</p>'+field('plan','Quelle .kplan','','file')+'<div class="row">'+btn('plan','Modellstand übernehmen')+btn('binden','Persönlichen Auftrag verknüpfen')+'</div><p>'+esc(p.bindung?q.operationId+' · '+q.focus.join(', '):'Kein persönlicher Auftrag verbunden')+'</p>'+(!p.bindung?field('req','Alternativer CDE-Auftrag','','file'):btn('loesen','Auftrag lösen'))+btn('planantwort','delivery.draft herunterladen')+'</section>'+
-'<section><h2>SITE · '+esc(blatt()?.nr)+' '+esc(rev()?.label)+'</h2><p>Bestätigten Snapshot einlesen oder die fehlenden Angaben ergänzen. Nur erlaubte Räume aufnehmen.</p>'+field('snapFile','snapshot.json','','file')+btn('snap','Einlesen')+'<textarea id="snapshot" rows="12">'+esc(JSON.stringify({projectId:p.quelle?.projekt_id||'',modelId:q.modelId||'',revisionId:q.revisionId||'',snapshotHash:q.snapshotHash||'',drawing:blatt()?.nr||'',rooms:[],planHash:rev()?.hash||'',kplanDigest:p.quelle?.digest||''},null,2))+'</textarea><select id="target">'+p.firmen.slice(1).map((f,i)=>'<option value="'+(i+1)+'">'+esc(f.name)+'</option>').join('')+'</select>'+btn('site','Offline-Paket erzeugen')+'<div id="files"></div></section>'+
-'<section><h2>Rückfragen</h2>'+field('frage','site.draft.json','','file')+btn('frage','Rückgabe prüfen und übernehmen')+p.fragen.map((x,i)=>'<hr><p>'+esc(x.result.payload.drawing+' · '+x.result.payload.observation.room+' · '+x.result.payload.observation.question)+'</p><textarea id="a'+i+'">'+esc(x.antwort?.text)+'</textarea>'+btn('antwort','Antwort speichern',i)+btn('antwortdatei','Antwort exportieren',i)).join('')+'</section>'
+'<section><h2>SITE · '+esc(blatt()?.nr)+' '+esc(rev()?.label)+'</h2><p>Bestätigten Snapshot einlesen oder die fehlenden Angaben ergänzen. Nur erlaubte Räume aufnehmen.</p>'+field('snapFile','snapshot.json','','file')+btn('snap','Einlesen')+'<textarea id="snapshot" rows="12">'+esc(JSON.stringify({projectId:p.quelle?.projekt_id||'',modelId:q.modelId||'',revisionId:q.revisionId||'',snapshotHash:q.snapshotHash||'',drawing:blatt()?.nr||'',rooms:[],planHash:rev()?.hash||'',kplanDigest:p.quelle?.digest||''},null,2))+'</textarea><select id="target">'+p.firmen.slice(1).map((f,i)=>'<option value="'+(i+1)+'">'+esc(f.name)+'</option>').join('')+'</select><p><label><input id="transfer" autocomplete="off" type="checkbox"> SITE darf für diese Ausgabe und diesen Empfänger eine Rückfrage mit Dateien ausgeben</label></p>'+btn('site','Offline-Paket erzeugen')+'<div id="files"></div></section>'+
+'<section><h2>SITE-Ausgaben</h2><p>Unabhängige Freigabeliste separat pflegen. Bei Entzug den bisherigen Manifestprüfwert auch auf den Geräten entfernen.</p>'+p.site.map((e,i)=>{const m=e.manifest;return '<hr><b>'+esc(m.request.release.issue)+'</b><p>'+esc(m.fetchedAt+' UTC · '+(e.entzogen?e.entzogen.grund:m.transfer?'Übertragung erlaubt bis '+m.expiresAt+' UTC':'Nur lokale Arbeit'))+'</p><small>'+esc(e.hash)+'</small>'+(m.transfer&&!e.entzogen?btn('siteEntzug','Übertragung entziehen',i):'')}).reverse().join('')+'</section><section><h2>Rückfragen</h2>'+field('frage','site.draft.json','','file')+btn('frage','Rückgabe prüfen und übernehmen')+p.fragen.map((x,i)=>'<hr><p>'+esc(x.result.payload.drawing+' · '+x.result.payload.observation.room+' · '+x.result.payload.observation.question)+'</p><textarea id="a'+i+'">'+esc(x.antwort?.text)+'</textarea>'+btn('antwort','Antwort speichern',i)+btn('antwortdatei','Antwort exportieren',i)).join('')+'</section>'
+}
+function documents(){
+let latest=new Map(p.docs.map(d=>[d.name,d]))
+return '<section><h2>Arbeitsordner · Projekt '+project+'</h2><p>Arbeitsdateien werden getrennt von freigegebenen Plänen geführt. Lokaler Ordner <b>Arbeit</b> · <a href="/sync.ps1" download="KIONOV-Sync.ps1">Windows-Synchronisation</a></p>'+(p.rolle<2?field('folder','Ordner oder Unterordner',blatt()?.ordner)+field('workfile','Datei','','file')+btn('work','Version hochladen','',true):'')+'</section>'+Array.from(latest.values(),d=>'<section><h3>'+esc(d.name)+'</h3><p>'+esc(d.wer)+' · '+stamp(d.zeit)+'</p>'+(d.hash?btn('download', 'Herunterladen',d.n)+(d.write?btn('trash','Archivieren',d.n):''):'Archiviert')+'<details><summary>Versionen</summary>'+p.docs.filter(x=>x.name===d.name&&x.hash).reverse().map(x=>'<p>'+stamp(x.zeit)+' · '+esc(x.wer)+' '+btn('download','Original',x.n)+(d.write&&d.n!==x.n?btn('recover','Als neue Version übernehmen',x.n):'')+'</p>').join('')+'</details></section>').join('')
 }
 function archive(){return '<section><h2>Projektabschluss</h2><p>Enthält alle Originale, Quellbezüge, Entscheidungen, Fragen und Belege. Zugangsschlüssel bleiben getrennt.</p>'+btn('archiv','Archiv sichern','',true)+'</section><section><h2>Verlauf</h2>'+p.journal.map(e=>'<p>'+stamp(e.zeit)+' · '+esc(p.firmen[e.wer]?.name)+' · '+esc(e.op)+'</p>').join('')+'</section>'}
 function showAI(){if(!$('proposal'))return;$('proposal').innerHTML=ai?'<p>'+esc(ai.begruendung)+'</p><textarea id="correction">'+esc(ai.text)+'</textarea><p>Blätter '+esc(ai.blaetter?.join(', '))+' · Empfänger '+esc(ai.firmen?.join(', '))+'</p>'+btn('apply','Als Eingabe übernehmen')+btn('discard','Verwerfen'):''}
@@ -96,7 +100,7 @@ async function act(op,n){
 let i=selected,j=revision,args={},[k,f]=n.split('-').map(Number)
 if(op==='logout'){location.reload();return}
 if(op==='reload'){if(guard())await refresh();return}
-if(op==='projects'||op==='tab'){if(guard()){tab=op==='projects'?7:+n;render()}return}
+if(op==='projects'||op==='tab'){if(guard()){tab=op==='projects'?8:+n;render()}return}
 if(op==='choose'||op==='revision'){if(!guard())return;if(op==='choose'){selected=+n;revision=blatt().rev.at(-1)?.id??-1;tab=0}else revision=+n;render();return}
 if(op==='neu'||op==='restore'){const x=await api(op,op==='neu'?{name:text('name')}:{archiv:JSON.parse(await file('restore').text())});await projects(x.id);return}
 if(op==='preview'||op==='compare')return viewer(op==='compare')
@@ -113,7 +117,7 @@ if(op==='notiz'){if(!text('x')||!text('y'))throw Error('Prüfpunkt ergänzen');a
 if(op==='entscheid'){const aktion=['Freigeben','Zurückgeben','Zurückziehen'][k];if(!confirm(aktion+' · '+blatt().nr+' '+rev().label+' · '+$('purpose').value+'?'))return;args={j,aktion,text:text('comment')}}
 if(op==='person')args={name:text('name'),rolle:$('rolle').selectedIndex+1}
 if(['key','sperren'].includes(op)){if(!confirm('Bisherigen Zugang für '+p.firmen[k].name+' entziehen?'))return;args={f:k}}
-if(op==='recht')args={f:k,ordner:[...new Set(p.blaetter.map(b=>b.ordner))][f],bau:picked('bau'+k).includes(f),pruefen:picked('pruefen'+k).includes(f)}
+if(op==='recht')args={f:k,ordner:[...new Set([...p.blaetter.map(b=>b.ordner),...p.docs.map(d=>d.name.split('/')[0])])][f],bau:picked('bau'+k).includes(f),pruefen:picked('pruefen'+k).includes(f)}
 if(op==='vorschau')args={firmen:picked('empfang'),blaetter:picked('dabei'),alt:picked('alt'),text:text('text')}
 if(op==='paket'&&(dirty||!confirm('Geprüftes Paket festhalten?'))){if(dirty)throw Error('Zuerst Änderungen als Vorschau speichern.');return}
 if(['versuch','bereit','abruf','bestaetigen','beleg'].includes(op)){
@@ -122,12 +126,22 @@ if(op==='beleg'){save('Protokoll.json',t);return}
 if(op==='bereit'&&!confirm('Paket '+(k+1)+' für '+t.name+' bereitstellen?'))return
 if(op==='abruf'){const x=await api(op,args);await refresh();for(const d of x.dateien)download(d.datei,blob(d.bytes),'application/octet-stream',$('downloads'+k));return}
 }
+if(op==='download'){const t=await api('syncGet',{n:k});download(t.name.split('/').pop(),blob(t.bytes),'application/octet-stream');return}
+if(['work','trash','recover'].includes(op)){
+const name=op==='work'?text('folder').trim()+'/'+file('workfile').name:p.docs.find(x=>x.n===k).name
+const basis=p.docs.filter(d=>d.name===name).at(-1)?.n??null
+if(basis!=null&&!confirm((op==='trash'?'Archivieren':'Neue Version speichern')+' · '+name+'?'))return
+args={name,basis,archivieren:op==='trash',bytes:op==='work'?await bytes('workfile'):op==='recover'?(await api('syncGet',{n:k})).bytes:null};op='syncPut'
+}
 if(op==='archiv'){save('Projekt-'+project+'.json',await api(op));return}
 if(op==='plan'||op==='binden')args={bytes:await bytes('plan')}
 if(op==='planantwort'){save('delivery.draft.json',await api(op,p.bindung?{bytes:await bytes('plan')}:{request:JSON.parse(await file('req').text()),snapshot:JSON.parse(text('snapshot'))}));return}
-if(op==='snap'){$('snapshot').value=await file('snapFile').text();dirty=true;return}
+if(op==='snap'){snapshotRaw=await file('snapFile').text();$('snapshot').value=snapshotRaw;$('transfer').checked=false;dirty=true;return}
+if(op==='siteEntzug'){const e=p.site[k];if(!confirm('Übertragung entziehen · '+e.manifest.request.release.issue+'?'))return;args={f:e.f,j:e.j,operationId:e.manifest.request.operationId}}
 if(op==='site'){
-const x=await api(op,{j,f:num('target'),snapshot:text('snapshot')});await refresh()
+const transfer=$('transfer').checked,recipient=num('target')
+if(transfer&&!confirm('Übertragung für '+blatt().nr+' '+rev().label+' an '+p.firmen[recipient].name+' ausdrücklich erlauben?'))return
+const x=await api(op,{j,f:recipient,transfer,snapshot:snapshotRaw??text('snapshot')});await refresh()
 const el=$('files');el.textContent='Manifest · '+x.hash;el.append(document.createElement('br'))
 download('manifest.json',x.manifest,'application/json',el);download('snapshot.json',x.snapshot,'application/json',el);download('plan.png',blob(x.png),'image/png',el);return}
 if(op==='frage')args={antwort:JSON.parse(await file('frage').text())}
@@ -155,7 +169,7 @@ function run(promise){promise.catch(e=>notice(e.message,true))}
 $('enter').onsubmit=e=>{e.preventDefault();key=text('key');$('key').value='';run(projects(Number(location.hash.slice(1).split('/')[0])||0))}
 document.onclick=e=>{const b=e.target.closest('button[data-op]'),tr=e.target.closest('tr[data-i]');if(b){b.disabled=true;run(act(b.dataset.op,b.dataset.n).finally(()=>b.disabled=false))}else if(tr)run(act('choose',tr.dataset.i))}
 document.onchange=e=>{if(e.target.id==='projects'){if(guard())run(projects(num('projects')));else e.target.value=project}if(e.target.id==='purpose'){if(guard()){z=e.target.selectedIndex;ai=null;run(refresh())}else e.target.selectedIndex=z}}
-document.oninput=e=>{if(e.target.id==='search'){if(tab!==0){if(!guard())return;const t=text('search');tab=0;render();$('search').focus();$('search').value=t}for(const tr of document.querySelectorAll('tr[data-i]'))tr.hidden=!tr.textContent.toLowerCase().includes(text('search').toLowerCase())}else if(e.target.closest('main'))dirty=true}
+document.oninput=e=>{if(e.target.id==='snapshot'){snapshotRaw=null;$('transfer').checked=false}if(e.target.id==='target')$('transfer').checked=false;if(e.target.id==='search'){if(tab!==0){if(!guard())return;const t=text('search');tab=0;render();$('search').focus();$('search').value=t}for(const tr of document.querySelectorAll('tr[data-i]'))tr.hidden=!tr.textContent.toLowerCase().includes(text('search').toLowerCase())}else if(e.target.closest('main'))dirty=true}
 document.onkeydown=e=>{if(e.ctrlKey&&e.key==='k'&&$('search')){e.preventDefault();$('search').focus()}if(e.key==='Escape'&&$('search')){$('search').value='';for(const tr of document.querySelectorAll('tr[data-i]'))tr.hidden=false}if(e.key==='Enter'&&e.target.matches('tr[data-i]'))e.target.click();if(e.key==='ArrowDown'&&e.target.id==='search')document.querySelector('tr[data-i]:not([hidden])')?.focus()}
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}}
 </script></html>

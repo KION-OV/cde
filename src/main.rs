@@ -14,6 +14,7 @@ mod profil;
 mod qr;
 mod register;
 mod site;
+mod sync;
 
 use eframe::egui;
 use std::{path::PathBuf, sync::atomic::AtomicBool};
@@ -26,6 +27,12 @@ fn main() -> Result<(), String> {
     let mut size = [1440., 900.];
     while let Some(a) = args.next() {
         match a.to_str() {
+            Some(flag @ ("--sync" | "--sync-once")) => {
+                return sync::start(
+                    PathBuf::from(args.next().ok_or("Synchronisationsordner fehlt")?),
+                    flag == "--sync-once",
+                )
+            }
             Some("--serve") => {
                 return dienst::start(PathBuf::from(
                     args.next().ok_or("Pfad zur Projektdatenbank fehlt")?,
@@ -52,7 +59,7 @@ fn main() -> Result<(), String> {
                 size = [w as f32, h as f32]
             }
             Some("--help" | "-h") => {
-                println!("{} [Projekt.kplan] [--check] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
+                println!("{} --serve Datenbank | --sync Ordner | --sync-once Ordner | [Projekt.kplan] [--check] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
                 return Ok(());
             }
             _ if pfad.is_none()

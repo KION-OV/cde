@@ -1,5 +1,7 @@
 # Gemeinsamer Projektraum
 
+[HTTPS-Betrieb und Windows-Ordner](Online.md) · [SITE-Rechte und Prüfweg](SITE.md)
+
 ## Start und Zugriff
 
 Das Rust-Programm enthält den Projektdienst und die Browseroberfläche. Der Dienst arbeitet unabhängig vom Einzelplatzarchiv. Für ein Team einen festen, geschützten Speicherort außerhalb des Repositorys verwenden. Nur das Dienstkonto soll die Datenbankdateien lesen können. Der folgende Start in PowerShell 7 verwendet einen bereits sicher verwahrten zufälligen Schlüssel mit mindestens 32 Zeichen. Der Schlüssel gewährt die Projektleitung für alle Projekte dieses Dienstes.
@@ -23,7 +25,7 @@ Alternativ das gebaute Programm mit denselben Argumenten ab --serve starten. [Ar
 ## PLAN, SITE und VIEW
 
 - Den persönlichen Auftrag unter **PLAN und SITE** nach Wahl der aktuellen .kplan ausdrücklich verbinden. Der Dienst muss unter dem Betriebssystemkonto mit dem persönlichen PLAN-Auftragsregister laufen. Die Kennungen im Fokus müssen eindeutig sein. Vor Rückgabe die aktuelle Quelldatei erneut auswählen. PLAN-Auftrag, Inhalt und gespeicherter Bezug werden erneut geprüft. Bei Rücknahme bleibt die übrige Projektarbeit verfügbar. Ein eigenständiger CDE-Auftrag mit bestätigter Snapshot-Datei ist als getrennter Eingabeweg verfügbar. Der Export liefert delivery.draft zur Übernahme in PLAN.
-- Für SITE eine zur Ausführung freigegebene PNG-Revision wählen. Unter **PLAN und SITE** den bestätigten Snapshot ergänzen oder einlesen. Die Raumliste verwendet Objekte mit id, name und level. Nur erlaubte Räume aufnehmen. Nach Erzeugung alle drei Links unter ihren ursprünglichen Dateinamen in denselben neuen Ordner speichern. Die unabhängige Bestätigung des Manifestprüfwerts auf dem SITE-Gerät bleibt erforderlich. Siehe [Dateien und Prüfsummen](Planlauf.md). Im Dienst erzeugte Pakete können über die operationId einer site.draft.json zugeordnet werden. Die Rückfrage wird nach Prüfung von Auftrag, Raum, Prüfpunkt, Stand und Bildhash auf ausdrückliche Auswahl übernommen. Antworten sind als JSON mit der ursprünglichen Frage exportierbar. Keine automatische Rückübertragung oder Übernahme von Medien.
+- Für SITE eine zur Ausführung freigegebene PNG-Revision wählen. Unter **PLAN und SITE** den bestätigten Snapshot ergänzen oder einlesen. Die Raumliste verwendet Objekte mit id, name und level. Nur erlaubte Räume aufnehmen. Nach Erzeugung alle drei Links unter ihren ursprünglichen Dateinamen in denselben neuen Ordner speichern. Übertragung ist standardmäßig ausgeschaltet. Für eine Rückfrage die konkrete Ausgabe und den Empfänger ausdrücklich bestätigen. Die unabhängige Bestätigung des Manifestprüfwerts auf dem SITE-Gerät bleibt erforderlich. Siehe [Dateien und Prüfsummen](Planlauf.md). Im Dienst erzeugte Pakete können über die operationId einer site.draft.json zugeordnet werden. Die Rückfrage wird nach Prüfung von Auftrag, Raum, Prüfpunkt, Stand und Bildhash auf ausdrückliche Auswahl übernommen. Antworten sind als JSON mit der ursprünglichen Frage exportierbar. Keine automatische Rückübertragung oder Übernahme von Medien.
 - Für VIEW das Original und den Revisionsbeleg aus dem Register herunterladen.
 
 ## Astra

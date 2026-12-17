@@ -1,0 +1,14 @@
+**
+!Dockerfile
+!Cargo.toml
+!Cargo.lock
+!assets/
+!assets/**
+!beispiele/
+!beispiele/PLAN-P27.json
+!beispiele/uebergabe.json
+!src/
+!src/*.rs
+!src/arbeitsplatz.html
+!Werkzeuge/
+!Werkzeuge/KIONOV-Sync.ps1

@@ -2,6 +2,8 @@
 
 **Gemeinsamer Projektraum** · Entwicklungsstand 0.1.0
 
+[Online bereitstellen und lokale Ordner synchronisieren](docs/Online.md) · [SITE-Übertragung und Entzug](docs/SITE.md)
+
 Der [Projektdienst](docs/Projektdienst.md) verwaltet mehrere Projekte mit persönlichen Zugängen, unveränderlichen Revisionen, Freigaben je Zweck und Empfängerpostfächern. Er enthält einen Browser-Arbeitsplatz und einen optionalen Anschluss an ein lokales Sprachmodell. Start über `--serve` mit eingerichtetem Leitungsschlüssel.
 
 Der [Einzelplatz](docs/Planlauf.md) öffnet sich ohne Server. Er verwendet eigene JSON-Archive und eine lokale Rollenansicht. Die beiden Speicher sind getrennt.
