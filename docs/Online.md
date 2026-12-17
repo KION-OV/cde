@@ -71,6 +71,19 @@ Mit **online** die aktuelle Serverfassung übernehmen und die lokale Fassung im 
 
 ## Lokale KI für Astra
 
-Am Einzelplatz mit Projektdienst CDE_AI_MODEL und optional CDE_AI_PORT (Standard 11434) setzen. Das Modell muss lokal über /v1/chat/completions erreichbar sein. Für den Containerbetrieb ein geprüftes lokales llama.cpp-Server-Image unter CDE_LLAMA_IMAGE und eine lokale GGUF-Datei mit absolutem Pfad unter CDE_GGUF festlegen. CDE_AI_MODEL ist der Modellalias. Beim Start als zweite Compose-Datei `-f compose.ki.yaml` angeben. Der Modellserver lauscht ausschließlich auf Loopback. Das Overlay lädt kein Modell herunter. Nur vertrauenswürdige lokale Modelle und Images ohne Weiterleitung verwenden.
+Der lokale Projektdienst übernimmt die persönlichen Einstellungen aus der Startumgebung. Für den bereits laufenden Grat-Server vor dem Start mit `--serve` die folgenden Werte setzen. Datenbankpfad und Zugang wie im [Projektdienst](Projektdienst.md) einrichten.
+
+```powershell
+$env:CDE_AI_MODEL = 'grat'
+$env:CDE_AI_PORT = '18473'
+```
+
+Der Astra-Bereich der Weboberfläche zeigt das konfigurierte Modell. Zum Ändern den Dienst mit der eigenen Umgebung neu starten. Die Option `--grat` allein ändert die native Darstellung. Sie startet keinen Modellserver. Grat erhält eine strukturierte Anfrage mit deaktiviertem Denkmodus und höchstens 256 Ausgabetokens. Frage und vorgeschlagener Text sind bearbeitbar. Der Standardport für Grat ist 18473, für andere Modelle 11434.
+
+Das Modell muss lokal über /v1/chat/completions erreichbar sein. Für den Containerbetrieb ein geprüftes lokales llama.cpp-Server-Image unter CDE_LLAMA_IMAGE und eine lokale GGUF-Datei mit absolutem Pfad unter CDE_GGUF festlegen. CDE_AI_MODEL ist der Modellalias. Beim Start als zweite Compose-Datei `-f compose.ki.yaml` angeben. Der Modellserver lauscht ausschließlich auf Loopback. Das Overlay lädt kein Modell herunter. Nur vertrauenswürdige lokale Modelle und Images ohne Weiterleitung verwenden.
 
 Astra erhält auf Anforderung die Frage, sichtbare Registerinformationen einschließlich Kommentaren und bei der Leitung die Firmenliste. Originaldateien, Journal, Aufträge und Anmeldegeheimnisse gehören nicht zum Modellkontext. Die lokale Prüfung kontrolliert die Auswahl, Zugänge und Freigaben nach dem Modellaufruf erneut. Die Leitung kann den Text korrigieren, die Auswahl im Verteiler bearbeiten und den Entwurf erneut prüfen. Andere interne Rollen können Vorschläge als Prüfkommentar einsetzen. Die Übernahme in die Eingabe lässt sich zurücknehmen. Freigabe und Bereitstellung bleiben getrennte Entscheidungen.
+
+### Einzelprüfung mit Grat am 17. Dezember 2026
+
+Im Windows-Projektdienst mit temporärer Datenbank wurde über die Browseroberfläche genau ein Vorschlag beim lokalen Grat-Server auf Port 18473 angefordert. Das synthetische Projekt enthielt T-201, Revision A, mit Freigabe zur Ausführung und Leserecht für Testbau Nord. Grat wählte Blatt 0 und Empfänger 2 korrekt aus. Die lokale Prüfung ergab einen verwendbaren Plan und keine offenen Punkte. Der Begleittext „Keine weiteren Angaben vorhanden.“ war zu allgemein. Der Text wurde im Browser bearbeitet und die Vorschau verworfen. Die Projektsicht blieb unverändert bei Version 10, ohne gespeicherten Entwurf und mit null Paketen. Es fand kein Versand statt. Diese Einzelprüfung belegt die Kopplung für diesen Fall. Sie belegt keine allgemeine Textqualität oder fachliche Freigabe durch das Modell.
