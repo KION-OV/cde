@@ -33,7 +33,8 @@ export function configuration(stage,domain,clientId,secret) {
   cfg.timeout=12
   return {cfg,issuer,clientId,origin:'https://'+domain}
 }
-export function gateway({cfg,issuer,clientId,origin},secret) {
+export function gateway({cfg,issuer,clientId,origin},secret,view=process.env.CDE_VIEW_ORIGIN||'') {
+  check(!view||(/^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(view)&&view!==origin))
   check(/^[0-9a-f]{64}$/.test(secret))
   const backend='http://127.0.0.1:8971'
   const flows=new Map(),sessions=new Map(),sync=new Map()
@@ -43,6 +44,7 @@ export function gateway({cfg,issuer,clientId,origin},secret) {
     for (const [k,v] of sync) if(v.id===s.id) sync.delete(k)
   }
   setInterval(()=>{
+    for(const [k,d] of sync)if(d.until<=now())sync.delete(k)
     for(const [id,f] of flows) if(f.until<=now()) flows.delete(id)
     for(const s of sessions.values()) if(s.until<=now()) remove(s)
   },30000).unref()
@@ -131,10 +133,18 @@ export function gateway({cfg,issuer,clientId,origin},secret) {
       res.setHeader('Set-Cookie',[cookie('flow','',0),cookie('session',s.id,28800)])
       return go('/')
     }
-    if(req.method!=='POST'||!['/api','/session','/logout','/sync'].includes(path))return send(404,{})
+    const fromView=!!view&&req.headers.origin===view&&path==='/api'
+    if(fromView){
+      res.setHeader('Access-Control-Allow-Origin',view)
+      res.setHeader('Vary','Origin')
+      res.setHeader('Access-Control-Allow-Headers','Content-Type, Authorization')
+      res.setHeader('Access-Control-Allow-Methods','POST')
+      if(req.method==='OPTIONS'){res.writeHead(204);return res.end()}
+    }
+    if(req.method!=='POST'||!['/api','/session','/logout','/sync','/view'].includes(path))return send(404,{})
     const authorization=req.headers.authorization
     const device=authorization?.startsWith('Bearer ')?sync.get(authorization.slice(7)):undefined
-    if(authorization!==undefined)check(device&&path==='/api'&&!sid)
+    if(authorization!==undefined)check(device&&path==='/api'&&!sid&&device.until>now()&&(device.kind==='/view'?fromView:!req.headers.origin))
     else check(req.headers.origin===origin)
     const s=sessions.get(device?.id||sid)
     if(path==='/logout'){
@@ -151,22 +161,42 @@ export function gateway({cfg,issuer,clientId,origin},secret) {
     for await(const part of req)chunks.push(part)
     const q=JSON.parse(Buffer.concat(chunks).toString('utf8'))
     await active(s)
-    if(path==='/session')return send(200,{person:s.person,until:s.until})
+    if(path==='/session')return send(200,{person:s.person,until:s.until,view})
+    if(device?.kind==='/view'){
+      const valid=()=>check(sync.get(authorization.slice(7))===device&&device.until>now())
+      valid()
+      if(q.op==='liste'){
+        const data=await memberships(s)
+        valid()
+        const projekte=data.projekte.filter(([id])=>id===device.project)
+        check(projekte.length===1)
+        return send(200,{projekte})
+      }
+      check(device.project===q.id&&device.z===q.z&&['sicht','datei'].includes(q.op))
+      const r=await call(s,{id:q.id,z:q.z,j:q.j,op:q.op==='sicht'?'viewSicht':'viewDatei'})
+      valid()
+      return send(r.ok?200:403,r.data)
+    }
     if(device)check(sync.get(authorization.slice(7))===device&&device.project===q.id&&
-      ['profil','syncStatus','syncGet','syncPut','datei'].includes(q.op)&&
+      ['profil','syncStatus','syncGet','syncPut','syncMove','datei'].includes(q.op)&&
       (q.op!=='datei'||q.z===0))
-    if(path==='/sync'){
+    if(path==='/sync'||path==='/view'){
       check(Number.isSafeInteger(q.id)&&q.id>0)
-      for(const [k,v] of sync)if(v.id===s.id&&v.project===q.id)sync.delete(k)
+      for(const [k,v] of sync)if(v.id===s.id&&v.project===q.id&&v.kind===path)sync.delete(k)
       if(q.revoke===true)return send(200,{})
       check(q.issue===true&&(await call(s,{op:'profil',id:q.id,z:0})).ok)
-      const token='cdesync_'+random()
-      sync.set(token,{id:s.id,project:q.id})
-      return send(200,{token,until:s.until})
+      const reading=path==='/view'
+      check(!reading||(view&&[0,1].includes(q.z)))
+      const token=(reading?'cdeview_':'cdesync_')+random()
+      const until=reading?Math.min(s.until,now()+900):s.until
+      sync.set(token,{id:s.id,project:q.id,kind:path,z:q.z,until})
+      return send(200,{token,until})
     }
     if(q.op==='liste')return send(200,await memberships(s))
-    if(!s.admin)check(s.grants.has(q.id))
+    if(!s.admin&&!['postfach','annehmen','ablehnen'].includes(q.op))check(s.grants.has(q.id))
     const result=await call(s,q)
+    if(device)check(sync.get(authorization.slice(7))===device)
+    if(result.ok&&q.op==='verlassen')s.grants.delete(q.id)
     if(result.data.error==='Projektzugriff entzogen'){
       remove(s)
       return send(401,{error:'Projektzugriff entzogen'})

@@ -41,12 +41,12 @@ cfg[oidc.customFetch]=async(url,options)=>{
 }
 const service=spawn(process.argv[2],['--serve',join(tmp,'test.sqlite')],{windowsHide:true,
  env:{...process.env,CDE_HOSTED:'1',CDE_PORT:'8971',CDE_GATE_FILE:file,CDE_LEAD_ID:person(issuer,lead)}})
-const server=http.createServer(gateway(opt,secret))
+const server=http.createServer(gateway(opt,secret,'https://view.invalid'))
 function call(path,cookie,body,bearer){
  const data=body?JSON.stringify(body):null
  return new Promise((resolve,reject)=>{
   const req=http.request({host:'127.0.0.1',port:server.address().port,path,method:data?'POST':'GET',
-   headers:{host:'cde.invalid',origin,...(cookie?{cookie}:{}),...(bearer?{Authorization:'Bearer '+bearer}:{}),
+   headers:{host:'cde.invalid',...(bearer?(bearer.startsWith('cdeview_')?{origin:'https://view.invalid'}:{}):{origin}),...(cookie?{cookie}:{}),...(bearer?{Authorization:'Bearer '+bearer}:{}),
    ...(data?{'content-type':'application/json','content-length':Buffer.byteLength(data)}:{})}},res=>{
     let text=''
     res.on('data',v=>text+=v).on('end',()=>resolve({code:res.statusCode,headers:res.headers,data:text&&path!=='/'?JSON.parse(text):text}))
@@ -82,7 +82,15 @@ try{
  await mutate('person',{rolle:1,name:'Fachbüro'})
  const code=(await call('/session',before,{})).data.person
  assert.equal(code,person(issuer,member))
- await mutate('verbinden',{f:1,person:code})
+ await mutate('einladen',{f:1,person:code,tage:2})
+ const cancel=(await post(before,'postfach')).data.offen[0]
+ assert.equal(cancel.firma,'Fachbüro')
+ await mutate('zurueckziehen',{f:1,n:cancel.n})
+ assert.equal((await post(before,'annehmen',{n:cancel.n})).code,409)
+ await mutate('einladen',{f:1,person:code,tage:7})
+ const invite=(await post(before,'postfach')).data.offen[0]
+ assert.equal((await post(before,'annehmen',{n:invite.n})).code,200)
+ assert.equal((await post(before,'annehmen',{n:invite.n})).code,409)
  assert.equal((await post(before,'sicht')).code,401)
  const first=await login(member)
  assert.equal((await post(first,'sicht')).data.rolle,1)
@@ -91,7 +99,15 @@ try{
  assert.equal((await sync(device)).code,200)
  assert.equal((await sync(device,2)).code,401)
  assert.equal((await sync(device,1,'archiv')).code,401)
+ const view=(await call('/view',first,{issue:true,id:1,z:1})).data.token
+ assert.ok(view.startsWith('cdeview_'))
+ assert.deepEqual((await sync(view,0,'liste')).data.projekte,[[1,'Test']])
+ assert.deepEqual(Object.keys((await sync(view,1,'sicht')).data).sort(),['blaetter','id','wer'])
+ assert.equal((await call('/api',null,{op:'sicht',id:1,z:0},view)).code,401)
+ assert.equal((await sync(view)).code,401)
+ assert.equal((await sync(view,1,'datei')).code,403)
  await mutate('sperren',{f:1})
+ assert.equal((await sync(view,0,'liste')).code,401)
  await mutate('verbinden',{f:1,person:code})
  assert.equal((await sync(device)).code,401)
  assert.equal((await post(first,'sicht')).code,401)
@@ -102,7 +118,7 @@ try{
  assert.equal((await sync(other)).code,401)
  revoked.add(lead)
  assert.equal((await post(admin,'liste')).code,401)
- console.log('OK · Signatur, PKCE, Rückruf, Bindung, Entzug, Neuvergabe, Sync, Logout und zentrale Sperre')
+ console.log('OK · Signatur, PKCE, Rückruf, Einladung, VIEW, Bindung, Entzug, Neuvergabe, Sync, Logout und zentrale Sperre')
 }finally{
  server.close()
  if(service.exitCode===null){service.kill();await once(service,'exit')}

@@ -1,0 +1,23 @@
+services:
+  cde:
+    environment:
+      CDE_AI_MODEL: ${CDE_AI_MODEL:?Lokaler Modellname fehlt}
+      CDE_AI_PORT: "11434"
+  astra:
+    image: ${CDE_LLAMA_IMAGE:?Lokales llama.cpp Server-Image mit Versionsangabe fehlt}
+    pull_policy: never
+    network_mode: service:cde
+    restart: unless-stopped
+    command: ["--model", "/model.gguf", "--host", "127.0.0.1", "--port", "11434", "--alias", "${CDE_AI_MODEL}", "--ctx-size", "16384"]
+    volumes:
+      - type: bind
+        source: ${CDE_GGUF:?Lokale GGUF-Datei fehlt}
+        target: /model.gguf
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp

@@ -27,11 +27,37 @@ Die konfigurierte Leitung hat Zugriff auf alle Projekte dieser Instanz. Sie wird
 
 ## Persönliche Rollen
 
-Die Person öffnet den KIONOV Login auf der CDE-Seite. Ohne Zuordnung sieht sie nur ihre eigene Kennung. Mit Projekten findet sie die Kennung unter **Mein Zugang**. Die Projektleitung gleicht die Kennung über einen bestätigten zweiten Weg ab, wählt den vorhandenen Eintrag unter **Projektrechte** und bestätigt **Mit Rolle verbinden**. Die Berechtigungen für Ordner und Zwecke bleiben gesonderte Entscheidungen. Nach der ersten Zuordnung erneut anmelden. Die gleiche Kennung kann in verschiedenen Projekten unterschiedliche Rollen haben. Pro Projekt darf sie nur einen Personeneintrag belegen.
+Die Person öffnet den KIONOV Login auf der CDE-Seite. Ohne Zuordnung sieht sie ihre Kennung und die persönlich adressierten Einladungen. Mit Projekten findet sie die Kennung unter **Mein Zugang**. Die Projektleitung gleicht die Kennung über einen bestätigten zweiten Weg ab, wählt den vorhandenen Eintrag unter **Projektrechte** und wählt **Im KIONOV-Konto einladen** oder nach gesonderter Prüfung **Direkt verbinden**. Die Berechtigungen für Ordner und Zwecke bleiben gesonderte Entscheidungen. Nach der ersten Zuordnung erneut anmelden. Die gleiche Kennung kann in verschiedenen Projekten unterschiedliche Rollen haben. Pro Projekt darf sie nur einen Personeneintrag belegen.
 
 Bei **Zugang und Rechte entziehen** entfernt CDE die Zuordnung, Ordnerrechte und Verteilerwahl und sperrt zugeordnete SITE-Übertragungen. Andere Rollen derselben Person in anderen Projekten bleiben bestehen. Die frühere Personenzuordnung bleibt in der Datenbank für die Rollenhistorie erhalten. Für einen Personalwechsel einen neuen Eintrag anlegen. Eine erneute Zuordnung derselben Person erzeugt einen neuen Berechtigungsstand. Die ursprüngliche Sitzung kann ihn nicht nutzen. Die Zugriffskontrolle prüft ihn innerhalb der jeweiligen Projekttransaktion. Geöffnete Browseransichten prüfen den Zugriff zusätzlich im Minutentakt, solange die Seite aktiv und verbunden ist.
 
 Persönliche Bindungen und laufende Anmeldungen werden nicht aus einem JSON-Archiv wiederhergestellt. Das Archiv enthält die protokollierten Kennungen. Nach einer Wiederherstellung Rollen und Empfänger prüfen und ausdrücklich neu verbinden. Beim Wechsel vom Schlüsselbetrieb zum Online-Dienst werden bestehende Schlüssel nicht als KIONOV-Identität akzeptiert. Das gilt auch für die Leitung.
+
+## Einladungen und Rollenwechsel
+
+Die Einladung gilt für eine persönliche Kennung, eine Projektrolle und 1 bis 30 Tage. Der Dienst zeigt sie im persönlichen Postfach an. Er versendet keine E-Mail. Die Leitung kann sie ersetzen oder zurückziehen. Bei **Annehmen** prüft der Dienst Identität, Frist und Rollenbelegung in derselben Transaktion. Erst eine neue Anmeldung lädt die Zuordnung. **Ablehnen** beendet die Einladung. **Projekt verlassen** entzieht auch die eigenen Rechte. Im Projektverlauf bleiben die Entscheidungen erhalten.
+
+Pro Installation ist eine Leitung über CDE_LEAD_ID konfiguriert. Für organisatorisch getrennte Betreiber separate Installationen und Datenspeicher einrichten. Innerhalb einer Installation je Person und Firma einen namentlichen Eintrag verwenden. Bei einem Rollenwechsel zuerst den alten Zugang entziehen und dann einen neuen Eintrag mit der neuen Rolle anlegen. So bleibt der frühere Eintrag mit allen Lieferungen und Prüfungen erhalten. Eine eigene unter derselben KIONOV-Kennung gelieferte Revision kann auch nach Rollenwechsel nicht freigegeben werden. Für den Entzug einzelner Ordnerrechte die Häkchen entfernen und speichern. Die alte Sitzung verliert den Projektzugriff, nach Neuanmeldung gelten die verbleibenden Rechte mit neuem Sync-Ordner.
+
+## VIEW online
+
+CDE_VIEW_ORIGIN am Gateway auf den exakten, vertrauenswürdigen HTTPS-Ursprung von VIEW ohne abschließenden Schrägstrich setzen. Bei leerem Wert bleibt die Kopplung aus. Für den vorgesehenen Produktionsbetrieb sind die Ursprünge https://cde.kionov.com und https://view.kionov.com. Erst aktivieren, wenn VIEW und die HTTPS-Routen eingerichtet sind.
+
+Im CDE-Arbeitsplatz Projekt und Zweck wählen. **Mein Zugang → In VIEW öffnen** öffnet die konfigurierte Adresse mit dem Fragment #cde. Die Fenster müssen für die Übergabe miteinander kommunizieren dürfen. Der [Browser-Adapter](../Werkzeuge/view-client.mjs) ist zur lokalen Einbindung in VIEW vorgesehen. Für die Verwendung in VIEW die CDE-Adresse in der eigenen connect-src-Richtlinie erlauben und beide Origins aus der eigenen gesicherten Konfiguration lesen. Beim Sperren auch die Darstellung, temporäre Daten und Objekt-URLs entfernen.
+
+```js
+const session = await connectView({cdeOrigin, viewOrigin, onLock: clearViewer})
+const register = await session.register()
+const sheet = register.blaetter.find(b => b.id === selectedId)
+if (sheet) {
+  const rev = sheet.rev.find(v => v.id === sheet.gilt)
+  const original = await session.original(rev.id, rev.hash)
+  // original.bytes ist ein geprüftes Uint8Array
+}
+// Beim Abmelden oder Schließen session.lock() aufrufen.
+```
+
+VIEW meldet kionov.view.ready/1 über postMessage. Nur bei passendem Fenster und Ursprung erteilt CDE kionov.cde.read/1 mit id, z, until in Unix-Sekunden und dem persönlichen Kurzzeitzugang. Es gibt keine Zugangsdaten im Link. Der Zugriff endet nach höchstens 15 Minuten, bei **VIEW trennen**, neuer Erteilung, Abmeldung oder Entzug. VIEW verwendet POST /api mit Bearer, ohne Cookies. Zulässig sind liste, sicht und datei. Nur aktuell für den gewählten Zweck freigegebene, lesbare Originale mit PLAN-Bezug sind erreichbar. Für externe Rollen ist auch die Bereitstellung erforderlich. Das Öffnen bestätigt keinen Empfang. Der Adapter prüft nach 30 Sekunden erneut und sperrt bei fehlender Verbindung oder zurückgezogener Freigabe. Bereits separat gespeicherte Dateien kann CDE nicht zurückholen.
 
 ## Sync und Abmeldung
 

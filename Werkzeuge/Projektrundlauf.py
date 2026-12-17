@@ -94,8 +94,8 @@ def run(root):
         assert not deny, "Sperre fehlt bei " + op
         return data
 
-    def sync(folder, fail=False):
-        result = subprocess.run([EXE, "--sync-once", root / folder], env=dict(env, CDE_SYNC_PROJECT="1", CDE_SYNC_URL=url, CDE_SYNC_KEY=admin))
+    def sync(folder, fail=False, **options):
+        result = subprocess.run([EXE, "--sync-once", root / folder], env=dict(env, CDE_SYNC_PROJECT="1", CDE_SYNC_URL=url, CDE_SYNC_KEY=admin, **options))
         assert result.returncode == (1 if fail else 0)
 
     proc = subprocess.Popen([EXE, "--serve", root / "test.sqlite"], env=env)
@@ -184,7 +184,23 @@ def run(root):
         sync("B", True)
         assert remote.read_bytes() == b"drei"
         assert next((root / "B/Konflikte").rglob("Tagebuch.txt")).read_bytes() == b"zwei"
-        print("Zwei Ordner, Upload, Download und Konflikterhalt OK")
+        sync("B", CDE_SYNC_PATH="Arbeit/Statik/Tagebuch.txt", CDE_SYNC_CHOICE="online")
+        assert remote.read_bytes() == b"zwei"
+        moved = remote.rename(remote.with_name("Bericht.txt"))
+        moved.write_bytes(b"vier")
+        sync("B")
+        sync("A")
+        local_new = local.with_name("Bericht.txt")
+        assert not local.exists() and local_new.read_bytes() == b"vier"
+        local_new.unlink()
+        moved.write_bytes(b"fuenf")
+        sync("B")
+        sync("A", True, CDE_SYNC_ARCHIVE="1")
+        assert not local_new.exists()
+        sync("A", CDE_SYNC_PATH="Arbeit/Statik/Bericht.txt", CDE_SYNC_CHOICE="lokal")
+        sync("B")
+        assert not moved.exists() and next((root / "B/Verlauf").rglob("Bericht.txt")).read_bytes() == b"fuenf"
+        print("Zwei Ordner, Offlineänderung, Umbenennung und Löschkonflikt OK")
     finally:
         proc.terminate()
         proc.wait(timeout=10)

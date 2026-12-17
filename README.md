@@ -2,7 +2,7 @@
 
 **Gemeinsamer Projektraum** · Entwicklungsstand 0.1.0
 
-[KIONOV-Anmeldung](docs/Anmeldung.md) · [Online bereitstellen und lokale Ordner synchronisieren](docs/Online.md) · [SITE-Übertragung und Entzug](docs/SITE.md)
+[Online-Zugriff für VIEW](docs/Anmeldung.md#view-online) · [KIONOV-Anmeldung](docs/Anmeldung.md) · [Online bereitstellen und lokale Ordner synchronisieren](docs/Online.md) · [SITE-Übertragung und Entzug](docs/SITE.md)
 
 Der [Projektdienst](docs/Projektdienst.md) verwaltet mehrere Projekte mit persönlichen Zugängen, unveränderlichen Revisionen, Freigaben je Zweck und Empfängerpostfächern. Er enthält einen Browser-Arbeitsplatz und einen optionalen Anschluss an ein lokales Sprachmodell. Online über das KIONOV-Anmelde-Gateway betreiben. Der lokale Start über `--serve` ohne CDE_HOSTED verwendet einen Leitungsschlüssel.
 
