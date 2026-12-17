@@ -1,0 +1,65 @@
+name: kionov-cde-view
+x-limits: &limits
+  image: kionov/cde-view:66b8fbd-d6cbbab-r1
+  restart: unless-stopped
+  read_only: true
+  user: "10001:10001"
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  pids_limit: 96
+  mem_limit: 512m
+  tmpfs: ["/tmp:size=64m,mode=1777,noexec,nosuid"]
+  logging:
+    driver: local
+    options: {max-size: "5m", max-file: "2"}
+services:
+  edge:
+    <<: *limits
+    image: nginx:stable-alpine
+    container_name: kionov-cde-view-edge
+    entrypoint: ["nginx","-g","daemon off;"]
+    volumes: ["./nginx.conf:/etc/nginx/nginx.conf:ro"]
+    networks: [dokploy-network]
+    tmpfs: ["/tmp:size=320m,mode=1777,noexec,nosuid"]
+  cde:
+    <<: *limits
+    network_mode: service:edge
+    command: ["kionov-cde","--serve","/data/cde.sqlite"]
+    mem_limit: 1400m
+    env_file: ["./private/lead.env"]
+    environment:
+      CDE_HOSTED: "1"
+      CDE_GATE_FILE: /run/secrets/gate
+      CDE_URL: https://cde.kionov.com/
+    volumes: ["./private/gate:/run/secrets/gate:ro","/var/lib/kionov-cde:/data"]
+  cde-login:
+    <<: *limits
+    network_mode: service:edge
+    command: ["node","gate.mjs"]
+    environment:
+      CDE_DOMAIN: cde.kionov.com
+      CDE_STAGE: production
+      CDE_CLIENT_ID: kionov-cde-web
+      CDE_VIEW_ORIGIN: https://view.kionov.com
+    volumes: ["./private/gate:/run/secrets/gate:ro","./private/cde:/run/secrets/oidc:ro"]
+  view-login:
+    <<: *limits
+    network_mode: service:edge
+    command: ["node","view-gate.mjs"]
+    volumes: ["./private/gate:/run/secrets/gate:ro","./private/view:/run/secrets/oidc:ro","./view-gate.mjs:/app/view-gate.mjs:ro"]
+  view:
+    <<: *limits
+    image: kionov/cde-view:66b8fbd-d6cbbab-r1
+    network_mode: service:edge
+    command: ["node","web/server.mjs"]
+    mem_limit: 1200m
+    cpus: 1.0
+    environment:
+      VIEW_GATE_PORT: "8973"
+      VIEW_DATA: /data
+      VIEW_BIN: /usr/local/bin/kionov-view
+    volumes: ["/var/lib/kionov-view:/data"]
+    tmpfs: ["/tmp:size=384m,mode=1777,noexec,nosuid"]
+networks:
+  dokploy-network:
+    external: true

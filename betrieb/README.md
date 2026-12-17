@@ -1,0 +1,21 @@
+# Gemeinsamer Produktionsbetrieb von CDE und VIEW
+
+Am 17.12.2026 auf dem Host des aktuellen CORE eingerichtet. Der Stand ist CDE `66b8fbd977ccdc62c9d7e9c2dcc9cf9d6f5c114f` und VIEW `d6cbbab2b3a3d56d23da8cf262b06877be62d1d0`. Das eigenständige Rust-Projekt bleibt ohne VIEW baubar. Die Gesprächserweiterung im Entwicklungszweig ist vom ausgerollten Stand getrennt.
+
+## Betrieb und Grenzen
+
+* Der Dienst läuft unter /opt/kionov/cde-view als eigenes Compose-Projekt. Die beiden HTTP-Eingänge im dokploy-network verwenden den bestehenden Traefik und dessen Zertifikatsverwaltung. Nur die beiden Hostnamen werden geroutet. Keine Verwaltungsports veröffentlichen. Die Datei routes.yml gehört als eigene Datei kionov-cde-view.yml in die dynamische Traefik-Konfiguration. Vor einem Einspielen bestehende Regeln abgleichen.
+* Die Produktionsumgebung nutzt den vorhandenen KIONOV-Realm und die zwei vertraulichen Clients kionov-cde-web und kionov-cde-web-view. Je Client genau die eigene HTTPS-Rücksprungadresse /callback, Code Flow mit S256, RS256, Basic Scope und einen Audience Mapper für die eigene Client-ID im Access-Token konfigurieren. Die explizite Audience ist für die Introspektion notwendig. Keine Direktanmeldung mit Passwort am Client. Keine globalen Änderungen am Realm.
+* Der Viewer hat ein eigenes Anmelde-Gateway. CDE und VIEW nutzen getrennte Cookies und dieselbe persönliche KIONOV-Kennung. Der Projektdienst prüft die Berechtigungen bei der Datenabfrage. Das Verteilen von gespeicherten VIEW-Ansichten ist ohne ausdrückliche Konfiguration von VIEW_SHARERS gesperrt.
+* Die Installation verwaltet einen gemeinsamen Projektraum mit einer verantwortlichen Leitung. Persönliche Anmeldungen erstellen keine eigenständigen Büros. Die Zuordnung von Projektrollen erfolgt ausdrücklich durch die Leitung. Kein automatischer Zugriff aufgrund von CORE-Mitgliedschaften.
+* Die Secrets private/cde, private/view und private/gate sowie private/lead.env liegen ausschließlich auf dem Server. Die ersten drei Dateien sind nur für den Dienstbenutzer lesbar. Das Verzeichnis darüber ist root vorbehalten. Die Leitungskennung in CDE_LEAD_ID nach [Anmeldung](../docs/Anmeldung.md) berechnen und unabhängig bestätigen. Schlüssel nie ausgeben oder ins Build-Verzeichnis kopieren.
+* Die persistenten SQLite-Speicher in /var/lib/kionov-cde und /var/lib/kionov-view außerhalb des Release-Verzeichnisses aufbewahren. Vor einem Versionswechsel jeweils die SQLite-Backupfunktion verwenden. Bei Rückbau auf Schema-Kompatibilität achten. Kein automatischer Datenbank-Rollback. Die Sicherung und Wiederherstellung sind als eigener Betriebsvorgang zu prüfen.
+* Die Installation hat keinen Zugriff auf das persönliche Grat-Modell des Windows-PCs. Der Server verwendet die lokale Regelprüfung. Die Anwendung lädt keine externen KI-Dienste.
+
+## Release aktualisieren
+
+In einem neuen, leeren Linux-Buildverzeichnis die beiden geprüften Git-Archive nach cde und view entpacken. Jeweils Cargo.toml, Cargo.lock, src, assets und beispiele übernehmen, bei CDE zusätzlich anmeldung und Werkzeuge/KIONOV-Sync.ps1, bei VIEW web. Nur versionierte Dateien verwenden. Den gemeinsamen Dockerfile dazulegen. Cargo nutzt getrennte Linux-Caches. Die beiden Einstiegspunkte im Build neu datieren, damit ältere Zeitstempel im Git-Archiv die Neukompilierung nicht verhindern.
+
+Beide Git-Stände und Image-ID festhalten. Bei der Ersteinrichtung erhielt VIEW den nachgeprüften Build mit Suffix -r1. Die Vorlage nutzt für Neuinstallationen dieses gemeinsame korrigierte Image. Für einen neuen Stand einen neuen Image-Tag setzen, beide Einstiege mit --check prüfen und die Hashes der Binärdateien vor und nach dem Start vergleichen. Nur die betroffenen Dienste aktualisieren. Änderungen an edge erfordern das erneute Anbinden der zugehörigen Dienste im gemeinsamen Netzwerk-Namensraum. Niemals den gemeinsamen Proxy oder CORE neu starten.
+
+Die technische Abnahme umfasste HTTPS, KIONOV-Anmeldung mit zweitem Faktor über CDE, SSO in VIEW, Abgleich der Identität, leere Projektlisten ohne Leitungsrecht und Logout mit nachfolgender Sperre beider Dienste. Es wurden keine Kundenprojekte angelegt. Eine persönliche Anmeldung der Leitung ist damit nicht belegt.

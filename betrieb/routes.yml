@@ -1,0 +1,48 @@
+http:
+  routers:
+    cde-http:
+      rule: "Host(`cde.kionov.com`)"
+      entryPoints: [web]
+      service: kionov-cde
+      middlewares: [redirect-to-https@file]
+    cde-https:
+      rule: "Host(`cde.kionov.com`)"
+      entryPoints: [websecure]
+      service: kionov-cde
+      tls:
+        certResolver: letsencrypt
+      middlewares: [cde-view-limit, cde-view-safe]
+    view-http:
+      rule: "Host(`view.kionov.com`)"
+      entryPoints: [web]
+      service: kionov-view
+      middlewares: [redirect-to-https@file]
+    view-https:
+      rule: "Host(`view.kionov.com`)"
+      entryPoints: [websecure]
+      service: kionov-view
+      tls:
+        certResolver: letsencrypt
+      middlewares: [cde-view-limit, cde-view-safe]
+  middlewares:
+    cde-view-limit:
+      rateLimit:
+        average: 10
+        burst: 40
+    cde-view-safe:
+      headers:
+        stsSeconds: 86400
+        frameDeny: true
+        contentTypeNosniff: true
+        referrerPolicy: no-referrer
+        customResponseHeaders:
+          X-Robots-Tag: "noindex, nofollow"
+  services:
+    kionov-cde:
+      loadBalancer:
+        servers:
+          - url: "http://kionov-cde-view-edge:8080"
+    kionov-view:
+      loadBalancer:
+        servers:
+          - url: "http://kionov-cde-view-edge:8081"
