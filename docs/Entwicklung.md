@@ -15,6 +15,10 @@ Aus [KIONOV.plan, Stand bf3fb6e](https://github.com/KION-OV/plan/tree/bf3fb6e9d3
 | [design.rs](../src/design.rs) und [anzeige.rs](../src/anzeige.rs) | Schriften, Menü, Symbole, Farben, Kennzahlen und Zeichenflächen |
 | [profil.rs](../src/profil.rs) | Identität und Einstiegstexte von KIONOV.cde |
 | [fach.rs](../src/fach.rs) | Fachzustand, Eingabeprüfung, lokaler Vorschlag und Arbeitsfläche |
+| [dienst.rs](../src/dienst.rs) und [arbeitsplatz.html](../src/arbeitsplatz.html) | SQLite-Projektdienst, persönliche Zugänge und Browser-Arbeitsplatz |
+| [register.rs](../src/register.rs) | Rollen, Lieferungen, Freigaben, Manifest und Ereignisse |
+| [qr.rs](../src/qr.rs) | Lokaler Papierplanlink als QR-Code |
+| [site.rs](../src/site.rs) | PLAN-Auftragsprüfung und expliziter SITE-Export |
 | [auswertung.rs](../src/auswertung.rs) | Register des eingelesenen Stands |
 | [kplan.rs](../src/kplan.rs) und [plan.rs](../src/plan.rs) | SQLite-Leser, Inhaltsprüfung, Typzuordnung und Ebenen |
 | [ansicht.rs](../src/ansicht.rs) | Grundriss, Objektliste, Filter, Zoom und Auswahl |

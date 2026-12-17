@@ -124,6 +124,10 @@ impl App {
             Seite::Modell
         };
         let wahl = startziel(&p);
+        let stand = Stand {
+            fach: fach::Fach::neu(p.bezug.beispiel),
+            ..Default::default()
+        };
         Self {
             ui: Workspace::new(c),
             menu,
@@ -133,8 +137,8 @@ impl App {
             details: false,
             schmal: false,
             plan: p,
-            stand: Stand::default(),
-            gesichert: Stand::default(),
+            stand: stand.clone(),
+            gesichert: stand,
             wahl,
             historie: Vec::new(),
             wieder: Vec::new(),
@@ -208,7 +212,7 @@ impl App {
         }
     }
     fn empfehlung(&self) -> String {
-        if self.plan.bezug.beispiel {
+        if self.seite == Seite::Arbeit {
             self.stand.fach.empfehlung()
         } else {
             fach::pruefe(&self.plan)
@@ -217,7 +221,7 @@ impl App {
     fn astra(&mut self) {
         let alt = self.stand.clone();
         let text = self.empfehlung();
-        if self.plan.bezug.beispiel {
+        if self.seite == Seite::Arbeit {
             self.stand.fach = alt.fach.vorschlag();
         }
         self.stand.vorschlag = Some(text);
@@ -236,7 +240,10 @@ impl App {
         };
         self.wahl = startziel(&p);
         self.plan = p;
-        self.stand = Stand::default();
+        self.stand = Stand {
+            fach: fach::Fach::neu(self.plan.bezug.beispiel),
+            ..Default::default()
+        };
         self.gesichert = self.stand.clone();
         self.historie.clear();
         self.wieder.clear();
@@ -299,6 +306,9 @@ impl App {
     }
     fn datei(&mut self, art: Datei, path: &Path, c: &Context) {
         match art {
+            Datei::Speichern if !self.stand.fach.admin() => {
+                self.melden("Archiv nur als Projektleitung speichern.", true)
+            }
             Datei::Speichern => match entwurf::speichern(path, &self.plan, &self.stand) {
                 Ok(_) => {
                     self.gesichert = self.stand.clone();
@@ -386,6 +396,14 @@ impl App {
     fn treffer(&self) -> Vec<(String, Seite, Option<usize>)> {
         let q = self.suche.wort.trim().to_lowercase();
         let mut v = Vec::new();
+        if !q.is_empty() {
+            for (i, t) in self.stand.fach.suche(&q).into_iter().take(8) {
+                v.push((t, Seite::Arbeit, Some(i)))
+            }
+        }
+        if self.stand.fach.ist_extern() {
+            return v;
+        }
         let direkt = if q.is_empty() {
             None
         } else {
@@ -474,7 +492,9 @@ impl App {
                     }
                 });
             if let Some((z, index)) = action {
-                if let Some(i) = index {
+                if let Some(i) = index.filter(|_| z == Seite::Arbeit) {
+                    self.stand.fach.waehlen(i)
+                } else if let Some(i) = index {
                     let e = &self.plan.teile[i];
                     self.wahl = Some(e.token.clone());
                     self.plan.aktiv = e.geschoss;
@@ -592,7 +612,12 @@ impl App {
                     let p = &self.plan;
                     let status = if self.offen() {
                         "Ungesicherter Entwurf"
-                    } else if self.gesichert != Stand::default() {
+                    } else if self.gesichert
+                        != (Stand {
+                            fach: fach::Fach::neu(self.plan.bezug.beispiel),
+                            ..Default::default()
+                        })
+                    {
                         "Lokal gesichert"
                     } else {
                         "Unverändert"
@@ -727,10 +752,14 @@ impl App {
     fn seitenleiste(&mut self, ui: &mut Ui) {
         ui.set_width(ui.available_width());
         ui.label(RichText::new("AUSWAHL").font(sem(11.5)).color(SUB));
-        let demo = self.plan.bezug.beispiel && self.seite == Seite::Arbeit;
+        let demo = self.seite == Seite::Arbeit;
         if demo {
             ui.label(title(OBJEKT, 19.));
-            ui.label(txt(QUELLE));
+            ui.label(txt(if self.plan.bezug.beispiel {
+                QUELLE
+            } else {
+                &self.plan.bezug.revision
+            }));
             ui.add_space(6.);
             for (name, value) in self.stand.fach.fakten() {
                 textzeile(ui, name, &value);
@@ -913,26 +942,16 @@ impl App {
         card().show(ui,|ui|{
             ui.set_width(ui.available_width());
             match seite{
-                Seite::Arbeit if self.plan.bezug.beispiel=>{
+                Seite::Arbeit=>{
                     let alt=self.stand.clone();
                     self.stand.fach.zeigen(ui,&self.plan);
                     if self.stand!=alt{
                         self.stand.vorschlag=None;
-                        if !(ui.input(|i|i.pointer.any_down())&&self.historie.last().is_some_and(|s|s.titel=="Fachwerte")&&self.gesichert!=alt){
+                        if self.stand.fach.fest(&alt.fach){self.historie.clear();self.wieder.clear()}else if !(ui.input(|i|i.pointer.any_down())&&self.historie.last().is_some_and(|s|s.titel=="Fachwerte")&&self.gesichert!=alt){
                            self.merke(alt,"Fachwerte")
                         }else{self.wieder.clear()}
                     }
                     ui.add_space(6.);ui.label(txt(GRENZE));
-                }
-                Seite::Arbeit=>{
-                    band(ui,"Daten aus dem geöffneten PLAN-Modell");
-                    werte(ui,&[("Geschosse",self.plan.ebenen.len().to_string()),("Zeichenobjekte",self.plan.teile.len().to_string()),("Wände",self.plan.anzahl("Wand").to_string()),("Fenster",self.plan.anzahl("Fenster").to_string())]);
-                    self.auswertung(ui);
-                    ui.label(fach::pruefe(&self.plan));ui.label(txt(GRENZE));ui.add_space(8.);
-                    ui.label(txt("Die Beispielrechnung bleibt getrennt. Die Planansicht zeigt die tatsächlich gelesenen Zeichenobjekte."));
-                    if ui.button("Im Modell nachsehen").clicked(){self.weg(Seite::Modell)}
-                    if let Some(s)=&self.stand.vorschlag{band(ui,"Arbeitsauftrag");ui.label(s);}
-                    if !self.stand.notiz.is_empty(){band(ui,"Eigene Notiz");ui.label(&self.stand.notiz);}
                 }
                 Seite::Modell=>self.ansicht.zeichnen(ui,&mut self.plan,&mut self.wahl),
                 Seite::Projekt=>{

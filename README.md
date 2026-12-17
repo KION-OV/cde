@@ -2,7 +2,9 @@
 
 **Gemeinsamer Projektraum** · Entwicklungsstand 0.1.0
 
-Sechs Blätter sichten, den Zweck wechseln und einen lokalen Verteiler mit Begleittext vorbereiten.
+Der [Projektdienst](docs/Projektdienst.md) verwaltet mehrere Projekte mit persönlichen Zugängen, unveränderlichen Revisionen, Freigaben je Zweck und Empfängerpostfächern. Er enthält einen Browser-Arbeitsplatz und einen optionalen Anschluss an ein lokales Sprachmodell. Start über `--serve` mit eingerichtetem Leitungsschlüssel.
+
+Der [Einzelplatz](docs/Planlauf.md) öffnet sich ohne Server. Er verwendet eigene JSON-Archive und eine lokale Rollenansicht. Die beiden Speicher sind getrennt.
 
 [Arbeitsablauf](#ausprobieren) · [Produktziel](docs/Produkt.md) · [Websitetext](docs/Website.md) · [Arbeitspakete](docs/Arbeitspakete.md) · [Design](docs/Design.md) · [PLAN und Astra](docs/Anbindung.md)
 
@@ -22,13 +24,11 @@ Der erste Build kann Pakete von crates.io laden. Mit vorhandenem Cargo-Cache lä
 
 ## Ausprobieren
 
-Klicke T-201 an, wähle „Ausführung“ und übernimm Astras Vorschlag. In der Spalte „Entwurf“ steht B. Wechsle zu „Fachprüfung“ und erstelle den Vorschlag neu. Dort steht jetzt C. Der Ausführungsstand bleibt B.
+Im Beispiel T-201 wählen und mit Astra den Verteiler vorbereiten. Fünf Blätter sind verwendbar. Für das sechste Blatt fehlt die Freigabe von C. B gilt weiter. Wer B bewusst aufnehmen möchte, wählt es im Verteiler aus und lässt Astra erneut prüfen.
 
 **Entwicklungsgrenze**
 
-Die gezeigte Oberfläche läuft lokal. Ein Mehrbenutzerdienst, Freigaben, Zustellprotokoll und externe Zugänge gehören zum Ausbau.
-
-Astra verwendet hier lokale Regeln. Vorschläge lassen sich prüfen, übernehmen und zurücknehmen. Ein KI-Dienst ist noch nicht angebunden. Der [Produktentwurf](docs/Produkt.md) beschreibt den geplanten Ausbau.
+Der Einzelplatz simuliert Projektrollen auf einem vertrauenswürdigen Rechner. Lokale Entscheidungen und manuell erfasste Empfangsschritte sind keine rechtswirksame Freigabe oder unabhängige Zustellbelege. Für getrennte Zugänge, Paketabruf und eine optionale KI-Anbindung den Projektdienst verwenden. Keine automatische Publikation und kein E-Mail-Versand. Das Arbeitsplatzbild zeigt die vorherige Version.
 
 ## Mit einem PLAN-Projekt arbeiten
 
@@ -55,9 +55,7 @@ cargo run --locked -- --grat
 
 `--check` gibt lokal eine JSON-Zusammenfassung aus. Bei echten Projekten kann sie Projektangaben enthalten. Für Screenshots einen freien Dateinamen wählen. `--grat` zeigt den App-Rahmen ohne zweite Wortmarke. Eine Integration in die Systemleiste wird dadurch nicht simuliert.
 
-**Nächster konkreter Schritt**
-
-Das Register mit unveränderlichen Revisionen, getrennten Projektrollen und einer externen Prüfsicht verbinden. Einen Direktlink ohne Zugriffsrecht und zwei Dateien mit gleichem Revisionsbuchstaben testen.
+[Koordination](docs/Koordination.md) · [Übergabeformat](docs/plan-handoff-v1.schema.json) · [Lokaler Planlauf](docs/Planlauf.md)
 
 Die [Entwicklungsanleitung](docs/Entwicklung.md) beschreibt die Codebereiche, den optionalen Windows-Build und die Testdaten. [Design.html](docs/Design.html) nach dem Klonen direkt im Browser öffnen. Die Galerie enthält den laufenden Arbeitsplatz und 6 Entwurfsansichten. Die Anzeige auf GitHub funktioniert über [Design.md](docs/Design.md).
 

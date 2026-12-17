@@ -10,7 +10,7 @@ use std::{
     io::{Read, Write},
     path::Path,
 };
-const LIMIT: u64 = 512 * 1024;
+const LIMIT: u64 = 112 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Stand {
@@ -25,6 +25,7 @@ struct Datei {
     format: String,
     modul: String,
     quelle: Bezug,
+    pruefwert: String,
     entwurf: Stand,
 }
 fn pruefen(p: &Plan, s: &Stand) -> Result<(), String> {
@@ -34,7 +35,7 @@ fn pruefen(p: &Plan, s: &Stand) -> Result<(), String> {
     if s.markierung.as_ref().is_some_and(|k| p.index(k).is_none()) {
         return Err("Die Objektkennung fehlt im geladenen Modell.".into());
     }
-    if !s.fach.gueltig() {
+    if s.fach.demo != p.bezug.beispiel || !s.fach.gueltig() {
         return Err("Fachwerte liegen außerhalb des unterstützten Bereichs.".into());
     }
     Ok(())
@@ -49,17 +50,22 @@ pub fn lesen(path: &Path, p: &Plan) -> Result<Stand, String> {
         .read_to_end(&mut b)
         .map_err(|e| e.to_string())?;
     if b.len() as u64 > LIMIT {
-        return Err("Der Fachentwurf ist größer als 512 KiB.".into());
+        return Err("Der Fachentwurf ist größer als 112 MiB.".into());
     }
     let data: Datei = serde_json::from_slice(&b)
         .map_err(|_| format!("Kein gültiger {}-Entwurf.", profil::NAME))?;
-    if data.format != "kionov.fach/1" || data.modul != profil::ID {
+    if data.format != "kionov.cde/2" || data.modul != profil::ID {
         return Err("Der Entwurf gehört zu einer anderen Anwendung oder Formatversion.".into());
     }
     if p.bezug != data.quelle {
         return Err(
             "Projekt oder Revision weichen ab. Öffne zuerst den zugehörigen PLAN-Stand.".into(),
         );
+    }
+    if data.pruefwert
+        != crate::register::hash(&serde_json::to_vec(&(&data.quelle, &data.entwurf)).unwrap())
+    {
+        return Err("Archivprüfwert weicht ab".into());
     }
     pruefen(p, &data.entwurf)?;
     Ok(data.entwurf)
@@ -73,9 +79,10 @@ pub fn speichern(path: &Path, p: &Plan, s: &Stand) -> Result<(), String> {
     }
     pruefen(p, s)?;
     let data = Datei {
-        format: "kionov.fach/1".into(),
+        format: "kionov.cde/2".into(),
         modul: profil::ID.into(),
         quelle: p.bezug.clone(),
+        pruefwert: crate::register::hash(&serde_json::to_vec(&(&p.bezug, s)).unwrap()),
         entwurf: s.clone(),
     };
     let b = serde_json::to_vec_pretty(&data).map_err(|e| e.to_string())?;
@@ -114,7 +121,7 @@ mod tests {
             markierung: Some("UZ-04".into()),
             ..Default::default()
         };
-        s.fach = s.fach.vorschlag();
+        s.fach = Fach::neu(true).vorschlag();
         speichern(&file, &p, &s).unwrap();
         assert_eq!(lesen(&file, &p).unwrap(), s);
         assert!(speichern(&file, &p, &Stand::default()).is_err());

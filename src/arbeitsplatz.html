@@ -1,0 +1,161 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>KIONOV.cde · Projektraum</title>
+<style>
+@font-face{font-family:Inter;src:url(/inter.ttf)}@font-face{font-family:Inter;font-weight:bold;src:url(/semi.ttf)}
+*{box-sizing:border-box}body{margin:0;color:#112033;background:#f7f8fa;font:14px/1.5 Inter,system-ui}header,footer,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,footer{background:white;padding:10px 20px;min-height:60px;border-bottom:1px solid #d7dfe8}header strong{display:flex;align-items:center;font-size:19px;gap:8px;margin-right:20px}footer{min-height:34px;padding:6px 16px;position:fixed;bottom:0;width:100%;border-top:1px solid #d7dfe8;font-size:12px;z-index:5}
+#wrap{display:grid;grid-template-columns:196px minmax(0,1fr) 325px;min-height:calc(100vh - 60px)}nav{background:#101b2c;padding:24px 12px;color:#c1cedd}nav button{background:none;color:inherit;border:0;text-align:left;width:100%;padding:12px;margin:2px 0}nav button.active,nav button:hover{background:#203950;color:#fff;box-shadow:inset 3px 0 #43d5e6}main,aside{padding:26px 26px 84px;min-width:0;overflow-wrap:anywhere}aside{background:white;border-left:1px solid #d7dfe8;padding:22px 18px 70px}
+h1,h2,h3{letter-spacing:-.03em;line-height:1.22}h1{font-size:28px;margin:7px 0 22px}h2{font-size:19px}h3{font-size:16px}small,.sub,summary,label{color:#526278}small{font-size:12px}summary{cursor:pointer;padding:9px 0;font-weight:bold}section{border:1px solid #d7dfe8;border-radius:12px;background:white;padding:18px;margin:14px 0}hr{border:0;border-bottom:1px solid #d7dfe8;margin:20px 0}
+input,textarea,select,button{font:inherit;color:inherit;max-width:100%;border:1px solid #c9d4df;border-radius:7px;background:white;padding:8px 11px}button{cursor:pointer;font-weight:bold;font-size:13px}button:hover,tr[data-i]:hover{background:#def6f8}button.primary{background:#101b2c;color:white;border-color:#101b2c}button.primary:hover{background:#00788c}button:disabled{opacity:.5;cursor:default}input[type=checkbox]{accent-color:#00788c}input[type=number]{width:90px}input[type=file]{width:100%}textarea{width:100%;min-height:76px}label{display:inline-block;margin:4px 10px 6px 0}label input:not([type=checkbox]){display:block;color:#112033}a,.accent{color:#00788c}table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}td,th{padding:11px 8px;border-bottom:1px solid #e6ebf0}th{color:#526278;font-size:12px}tr[data-i]{cursor:pointer}.chosen{background:#def6f8}.warn{color:#914707;background:#fff7e7;padding:10px;border-radius:6px}.ok{color:#087953}.scroll{overflow:auto}.fill{flex:1}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}iframe{width:100%;height:530px;border:0}img.sheet{max-width:100%;cursor:crosshair}#login{max-width:460px;margin:13vh auto;padding:32px}#login input{width:100%;margin-bottom:16px}#notice{white-space:pre-wrap;overflow-wrap:anywhere;max-height:100px;overflow:auto}#proposal{white-space:pre-wrap}dialog{border:1px solid #d7dfe8;border-radius:12px;max-width:min(90vw,640px);overflow-wrap:anywhere}dialog::backdrop{background:#101b2c55}
+@media(max-width:1130px){#wrap{grid-template-columns:156px minmax(0,1fr) 272px}main{padding:18px 14px 90px}}@media(max-width:920px){#wrap{display:block}nav{display:flex;overflow:auto;padding:6px}nav button{width:auto;white-space:nowrap}main{padding-bottom:12px}header{padding:8px}section{padding:12px}aside{padding-bottom:110px}}
+</style>
+<header><strong><img src="/marke.png" width="32" alt="">KIONOV.cde</strong><div id="bar" class="row fill"></div></header>
+<section id="login"><small>GEMEINSAMER PROJEKTRAUM</small><h1>Anmelden</h1><form id="enter"><label for="key">Persönlicher Zugangsschlüssel</label><input id="key" type="password" required autocomplete="current-password"><button class="primary">Projekte öffnen</button></form></section>
+<div id="wrap" style="display:none"><nav id="nav"></nav><main id="main"></main><aside id="side"></aside></div>
+<footer><span id="notice" role="status">Bereit</span></footer><dialog id="dialog"><div id="message"></div><p><button onclick="this.closest('dialog').close()">Schließen</button></p></dialog>
+<script>
+'use strict'
+const $=s=>document.getElementById(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),num=id=>Number($(id).value),text=id=>$(id)?.value||'',stamp=t=>new Date(t*1000).toLocaleString('de-DE'),btn=(op,t,n='',primary=false)=>'<button type="button" class="'+(primary?'primary':'')+'" data-op="'+op+'" data-n="'+n+'">'+esc(t)+'</button>',field=(id,t,v='',type='text')=>'<label>'+esc(t)+'<input type="'+type+'" id="'+id+'" value="'+esc(v)+'"></label>',check=(name,n,t,yes)=>'<label><input type="checkbox" name="'+name+'" value="'+n+'" '+(yes?'checked':'')+'> '+esc(t)+'</label>',picked=n=>Array.from(document.querySelectorAll('input[name="'+n+'"]:checked'),e=>+e.value)
+let key='',project=0,z=0,p={},list=[],tab=0,selected=-1,revision=-1,admin=false,urls=[],ai=null,previous=null,dirty=false
+const pages=['Planregister','Prüfung','Projektrechte','Verteiler','Ausgaben','PLAN und SITE','Projektarchiv'],roles=['Projektleitung','Fachbüro','Prüfung','Freigabe','Baustelle','Extern'],events=['Versuch','Bereitgestellt','Abgerufen','Bestätigt']
+const blatt=()=>p.blaetter?.find(b=>b.id===selected),rev=()=>blatt()?.rev.find(r=>r.id===revision)
+function notice(t,bad=false){$('notice').textContent=t;$('notice').className=bad?'warn':'ok'}
+function modal(t){$('message').textContent=t;$('dialog').showModal()}
+async function api(op,args={}){const r=await fetch('/api',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({op,id:project,z,version:p.version,...args})});const v=await r.json();if(!r.ok)throw Error(v.error);return v}
+function guard(){return !dirty||confirm('Ungesicherte Eingaben verwerfen?')}
+function clear(){for(const url of urls)URL.revokeObjectURL(url);urls=[];dirty=false}
+async function projects(id){
+const v=await api('liste');list=v.projekte;admin=v.admin;project=id||list[0]?.[0]||0
+$('login').hidden=true;$('wrap').style.display='';tab=0;selected=revision=-1;ai=previous=null
+await refresh()
+if(location.hash&&project&&$('link'))await act('link','')
+}
+async function refresh(){p=project?await api('sicht'):{};if(!blatt())selected=p.blaetter?.[0]?.id??-1;if(!rev())revision=blatt()?.rev.at(-1)?.id??-1;render()}
+function render(){
+clear()
+$('bar').innerHTML='<select aria-label="Projekt" id="projects">'+list.map(([i,t])=>'<option value="'+i+'" '+(project===i?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select><input placeholder="Plan suchen · Strg+K" id="search" class="fill"><select id="purpose" aria-label="Zweck"><option>Ausführung</option><option>Fachprüfung</option></select>'+btn('reload','Neu laden')+btn('logout','Abmelden')
+$('purpose').selectedIndex=z
+$('nav').innerHTML=pages.map((t,i)=>admin||i===0||i===4||(i===1&&p.rolle<4)?'<button data-op="tab" data-n="'+i+'" class="'+(tab===i?'active':'')+'">'+t+'</button>':'').join('')+(admin?'<hr>'+btn('projects','Projekte verwalten'):'')
+$('side').innerHTML=''
+if(!project||tab===7){$('main').innerHTML='<h1>Projekte</h1><section>'+field('name','Projektname')+btn('neu','Projekt anlegen','',true)+'</section><section><h2>Archiv als neues Projekt öffnen</h2>'+field('restore','Archivdatei','','file')+btn('restore','Geprüfte Kopie anlegen')+'</section>';return}
+const b=blatt(),r=rev()
+$('main').innerHTML='<small>'+esc(p.name)+' / '+esc($('purpose').value)+'</small><h1>'+pages[tab]+'</h1>'+[register,review,rights,draft,issues,exchange,archive][tab]()
+$('side').innerHTML='<small>AUSWAHL</small><h2>'+esc(b?b.nr+' · '+b.titel:'Keine Auswahl')+'</h2><p>'+esc(r?'Revision '+r.label+' · '+r.datei:'')+'</p><small>'+esc(r?.hash)+'</small><p>'+esc(r?.quelle?.revision||'PLAN-Bezug offen')+'</p><hr><h2 class="accent">✧ Astra</h2><small>'+(p.ki?'Lokales KI-Modell · Aufruf nur auf Wunsch':'Lokale Regeln · kein KI-Modell')+'</small><p>'+esc(admin?(p.entwurf?.offen.join(' · ')||'Auswahl und Berechtigungen im Verteiler prüfen.'):roles[p.rolle]+' · '+p.wer)+'</p>'+(admin?btn('tab','Verteiler vorbereiten',3):'')+(p.ki?'<p><textarea id="question" placeholder="Welche Unterlagen fehlen?"></textarea></p>'+btn('astra','Vorschlag erstellen')+'<div id="proposal"></div>':'')
+showAI()
+notice(p.wer+' · '+roles[p.rolle]+' · Projektversion '+p.version)
+}
+function register(){
+const b=blatt(),r=rev()
+return '<section><div class="scroll"><table><thead><tr><th>Plan</th><th>Titel</th><th>Eingang</th><th>Gültig</th><th>Termin</th></tr></thead><tbody>'+p.blaetter.map(t=>'<tr tabindex="0" data-i="'+t.id+'" class="'+(t.id===selected?'chosen':'')+'">'+[t.nr,t.titel,t.rev.at(-1)?.label||'Erwartet',t.rev.find(x=>x.id===t.gilt)?.label||'Offen',t.termin||'Offen'].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(p.blaetter.length?'':'<p>Keine sichtbaren Pläne für diesen Zweck.</p>')+'</section>'+
+(b?'<section><h2>'+esc(b.nr+' · '+b.ordner)+'</h2><p>'+esc(b.von||'Zuständigkeit offen')+'</p><div class="row">'+b.rev.map(x=>btn('revision',x.label,x.id,x.id===revision)).join('')+'</div>'+
+(r?'<p class="'+(r.id===b.gilt?'ok':'warn')+'">'+(r.id===b.gilt?'Gültig für diesen Zweck':'Nicht für diesen Zweck freigegeben')+'</p><div class="row">'+btn('preview','Vorschau')+btn('file','Original herunterladen')+btn('view','VIEW-Beleg')+btn('qr','QR-Code')+'</div><div id="viewer"></div>':'')+
+(p.rolle<2?'<details><summary>Revision liefern</summary>'+field('label','Revisionsbuchstabe')+field('upload','Original','','file')+btn('upload','Unverändert einlesen')+'</details>':'')+'</section>':'')+
+'<section>'+field('link','Prüfcode vom Papierplan',location.hash.slice(1))+btn('link','Stand prüfen')+'<p id="validity"></p></section>'+
+(admin?'<section><details '+(!b?'open':'')+'><summary>Soll-Lieferung anlegen oder bearbeiten</summary>'+['nr','titel','ordner','von','termin'].map((k,i)=>field(k,['Plannummer','Titel','Ordner','Zuständig','Termin'][i],b?.[k],i===4?'date':'text')).join('')+'<div class="row">'+btn('blatt','Als neue Lieferung anlegen')+(b?btn('blatt','Auswahl korrigieren',selected):'')+'</div></details></section>':'')
+}
+function review(){
+let b=blatt(),r=rev();if(!r)return 'Im Register eine Revision wählen.'
+return '<section><h2>'+esc(b.nr+' · '+r.label)+'</h2><div class="row">'+btn('preview','Vorschau')+(b.rev.indexOf(r)>0?btn('compare','Vorgänger vergleichen'):'')+'</div><div id="viewer"></div>'+
+r.notizen.map(n=>'<p>'+stamp(n.zeit)+' · S. '+n.seite+' ('+n.ort.join(', ')+') · '+esc(n.text)+'</p>').join('')+r.entscheidungen.map(n=>'<p>'+stamp(n.zeit)+' · '+esc(n.aktion+' '+n.grund)+'</p>').join('')+
+field('seite','Seite',1,'number')+field('x','X (0–1)','','number')+field('y','Y (0–1)','','number')+'<textarea id="comment" placeholder="Anmerkung oder Entscheidungsgrund"></textarea><div class="row">'+btn('notiz','Anmerkung speichern')+(p.rolle===3?['Freigeben','Zurückgeben','Zurückziehen'].map((t,i)=>btn('entscheid',t,i)).join(''):'')+'</div></section>'
+}
+function rights(){
+return '<section>'+field('name','Firma und zuständige Person')+'<select id="rolle">'+roles.slice(1).map(t=>'<option>'+t+'</option>').join('')+'</select>'+btn('person','Ohne Rechte hinzufügen')+'</section>'+p.firmen.slice(1).map((f,n)=>{let i=n+1;return '<section><h2>'+esc(f.name)+'</h2><p>'+roles[f.rolle]+'</p>'+[...new Set(p.blaetter.map(b=>b.ordner))].map((o,j)=>{let a=f.ordner.find(x=>x[0]===o)?.[1];return '<div class="row"><strong>'+esc(o)+'</strong>'+check('bau'+i,j,'Ausführung',a?.[0])+check('pruefen'+i,j,'Fachprüfung',a?.[1])+btn('recht','Speichern',i+'-'+j)+'</div>'}).join('')+'<hr>'+btn('key','Neuen Zugangsschlüssel erstellen',i)+btn('sperren','Zugang und Rechte entziehen',i)+'</section>'}).join('')
+}
+function draft(){
+let v=p.entwurf
+return '<section><h2>Empfänger</h2>'+p.firmen.slice(1).map((f,i)=>check('empfang',i+1,f.name,f.empfang)).join('')+'<h2>Umfang</h2>'+p.blaetter.map(b=>'<div>'+check('dabei',b.id,b.nr+' · '+b.titel,b.dabei)+(b.gilt!=null&&b.rev.at(-1)?.id!==b.gilt?check('alt',b.id,'Ausdrücklich '+b.rev.find(x=>x.id===b.gilt)?.label+' verwenden',b.ersatz):'')+'</div>').join('')+'<textarea id="text" placeholder="Begleittext">'+esc(v?.text)+'</textarea><div class="row">'+btn('vorschau','Auswahl prüfen und speichern','',true)+btn('undo','Vorschau zurücknehmen')+'</div></section>'+(v?'<section><h2>Gespeicherte Vorschau · '+v.erlaubt.length+' verwendbar</h2>'+v.erlaubt.map(([j])=>{let b=p.blaetter.find(b=>b.rev.some(x=>x.id===j));return '<p>'+esc(b.nr+' '+b.rev.find(x=>x.id===j).label)+'</p>'}).join('')+v.offen.map(t=>'<p class="warn">'+esc(t)+'</p>').join('')+(!v.offen.length&&v.erlaubt.length?btn('paket','Paket festhalten','',true):'')+'</section>':'')
+}
+function issues(){
+return p.pakete.map(t=>'<section><h2>Paket '+(t.id+1)+' · '+esc(t.name)+'</h2><small>'+esc(t.hash)+'</small><p>'+esc(t.inhalt.join(' · '))+'</p><p>'+esc(t.text)+'</p>'+t.log.map(e=>'<p>'+events[e.art]+' · '+stamp(e.zeit)+'</p>').join('')+'<div class="row">'+(admin?(t.status<2?btn(t.status?'bereit':'versuch',t.status?'Für Empfänger bereitstellen':'Ausgabeversuch beginnen',t.id+'-'+t.firma):''):btn('abruf','Paket abrufen',t.id+'-'+t.firma)+(t.status===3?btn('bestaetigen','Empfang ausdrücklich bestätigen',t.id+'-'+t.firma):''))+btn('beleg','Protokoll sichern',t.id+'-'+t.firma)+'</div><div id="downloads'+t.id+'"></div></section>').join('')||'Keine Ausgaben vorhanden.'
+}
+
+function exchange(){
+let q=p.bindung||{}
+return '<section><h2>KIONOV.plan</h2><p>'+esc(p.quelle?.revision||'Noch kein Modell')+'</p><small>'+esc(p.quelle?.digest)+'</small><p>Für die Verknüpfung und vor Rückgabe die aktuelle Quelle auswählen.</p>'+field('plan','Quelle .kplan','','file')+'<div class="row">'+btn('plan','Modellstand übernehmen')+btn('binden','Persönlichen Auftrag verknüpfen')+'</div><p>'+esc(p.bindung?q.operationId+' · '+q.focus.join(', '):'Kein persönlicher Auftrag verbunden')+'</p>'+(!p.bindung?field('req','Alternativer CDE-Auftrag','','file'):btn('loesen','Auftrag lösen'))+btn('planantwort','delivery.draft herunterladen')+'</section>'+
+'<section><h2>SITE · '+esc(blatt()?.nr)+' '+esc(rev()?.label)+'</h2><p>Bestätigten Snapshot einlesen oder die fehlenden Angaben ergänzen. Nur erlaubte Räume aufnehmen.</p>'+field('snapFile','snapshot.json','','file')+btn('snap','Einlesen')+'<textarea id="snapshot" rows="12">'+esc(JSON.stringify({projectId:p.quelle?.projekt_id||'',modelId:q.modelId||'',revisionId:q.revisionId||'',snapshotHash:q.snapshotHash||'',drawing:blatt()?.nr||'',rooms:[],planHash:rev()?.hash||'',kplanDigest:p.quelle?.digest||''},null,2))+'</textarea><select id="target">'+p.firmen.slice(1).map((f,i)=>'<option value="'+(i+1)+'">'+esc(f.name)+'</option>').join('')+'</select>'+btn('site','Offline-Paket erzeugen')+'<div id="files"></div></section>'+
+'<section><h2>Rückfragen</h2>'+field('frage','site.draft.json','','file')+btn('frage','Rückgabe prüfen und übernehmen')+p.fragen.map((x,i)=>'<hr><p>'+esc(x.result.payload.drawing+' · '+x.result.payload.observation.room+' · '+x.result.payload.observation.question)+'</p><textarea id="a'+i+'">'+esc(x.antwort?.text)+'</textarea>'+btn('antwort','Antwort speichern',i)+btn('antwortdatei','Antwort exportieren',i)).join('')+'</section>'
+}
+function archive(){return '<section><h2>Projektabschluss</h2><p>Enthält alle Originale, Quellbezüge, Entscheidungen, Fragen und Belege. Zugangsschlüssel bleiben getrennt.</p>'+btn('archiv','Archiv sichern','',true)+'</section><section><h2>Verlauf</h2>'+p.journal.map(e=>'<p>'+stamp(e.zeit)+' · '+esc(p.firmen[e.wer]?.name)+' · '+esc(e.op)+'</p>').join('')+'</section>'}
+function showAI(){if(!$('proposal'))return;$('proposal').innerHTML=ai?'<p>'+esc(ai.begruendung)+'</p><textarea id="correction">'+esc(ai.text)+'</textarea><p>Blätter '+esc(ai.blaetter?.join(', '))+' · Empfänger '+esc(ai.firmen?.join(', '))+'</p>'+btn('apply','Als Eingabe übernehmen')+btn('discard','Verwerfen'):''}
+function blob(hex){let data=new Uint8Array(hex.length/2);for(let i=0;i<data.length;i++)data[i]=parseInt(hex.slice(2*i,2*i+2),16);return data}
+function url(data,type){let u=URL.createObjectURL(new Blob([data],{type}));urls.push(u);return u}
+function download(name,data,type='application/json',parent=null){const a=document.createElement('a');a.download=name.replace(/[\\/:*?"<>|]/g,'_');a.href=url(data,type);a.textContent=name;if(parent){parent.append(a,document.createElement('br'))}else a.click()}
+const save=(name,data)=>download(name,JSON.stringify(data,null,2))
+function file(id){let f=$(id).files[0];if(!f)throw Error('Datei auswählen');return f}
+async function bytes(id){let f=file(id);if(f.size>32*1024*1024)throw Error('Datei größer als 32 MiB');let b=new Uint8Array(await f.arrayBuffer()),parts=[];for(let i=0;i<b.length;i+=32768)parts.push(Array.from(b.subarray(i,i+32768),n=>n.toString(16).padStart(2,'0')).join(''));return parts.join('')}
+async function viewer(compare){
+const place=$('viewer');place.className='grid';place.replaceChildren()
+for(const x of (compare?[blatt().rev[blatt().rev.indexOf(rev())-1],rev()]:[rev()])){
+const v=await api('datei',{j:x.id}),ext=v.datei.toLowerCase().split('.').pop(),pdf=ext==='pdf'
+if(!pdf&&!['png','jpg','jpeg'].includes(ext))throw Error('Original zum Öffnen herunterladen.')
+const box=document.createElement('div'),image=document.createElement(pdf?'iframe':'img');image.className='sheet'
+box.textContent='Revision '+x.label;box.append(document.createElement('br'),image);place.append(box)
+image.src=url(blob(v.bytes),pdf?'application/pdf':ext==='png'?'image/png':'image/jpeg')+(pdf?'#page='+(text('seite')||1):'')
+if(!pdf&&x===rev()&&tab===1)image.onclick=e=>{$('x').value=(e.offsetX/image.width).toFixed(4);$('y').value=(e.offsetY/image.height).toFixed(4);dirty=true}
+}}
+async function act(op,n){
+let i=selected,j=revision,args={},[k,f]=n.split('-').map(Number)
+if(op==='logout'){location.reload();return}
+if(op==='reload'){if(guard())await refresh();return}
+if(op==='projects'||op==='tab'){if(guard()){tab=op==='projects'?7:+n;render()}return}
+if(op==='choose'||op==='revision'){if(!guard())return;if(op==='choose'){selected=+n;revision=blatt().rev.at(-1)?.id??-1;tab=0}else revision=+n;render();return}
+if(op==='neu'||op==='restore'){const x=await api(op,op==='neu'?{name:text('name')}:{archiv:JSON.parse(await file('restore').text())});await projects(x.id);return}
+if(op==='preview'||op==='compare')return viewer(op==='compare')
+if(op==='file'||op==='view'){let {bytes,...v}=await api('datei',{j});if(op==='file')download(v.datei,blob(bytes),'application/octet-stream');else save(v.datei+'.json',v);return}
+if(op==='qr'){
+const {matrix}=await api('qr',{j});const c=document.createElement('canvas');c.width=c.height=296;const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,296,296);ctx.fillStyle='black';matrix.forEach((row,y)=>row.forEach((b,x)=>{if(b)ctx.fillRect(x*8+32,y*8+32,8,8)}));modal('#'+rev().link);$('message').append(document.createElement('br'),c);c.toBlob(b=>download('Prüfcode.png',b,'image/png',$('message')));return}
+if(op==='link'){
+const link=text('link').split('#').pop(),tag='cde-last-'+link+'-'+z
+try{const x=await api('link',{link});localStorage.setItem(tag,String(x.zeit));$('validity').textContent=(x.gueltig?'Gültig':'Nicht verwenden!')+' · '+(x.stand||'Keine Freigabe')+' · '+stamp(x.zeit);$('validity').className=x.gueltig?'ok':'warn'}
+catch(e){let at=localStorage.getItem(tag);$('validity').textContent='Gültigkeit offen. '+e.message+(at?' · Zuletzt geprüft '+stamp(+at):'');$('validity').className='warn'}return}
+if(op==='blatt')args={i:n===''?null:+n,...Object.fromEntries(['nr','titel','ordner','von','termin'].map(t=>[t,text(t)]))}
+if(op==='upload')args={i,label:text('label'),datei:file('upload').name,bytes:await bytes('upload')}
+if(op==='notiz'){if(!text('x')||!text('y'))throw Error('Prüfpunkt ergänzen');args={j,seite:num('seite'),ort:[num('x'),num('y')],text:text('comment')}}
+if(op==='entscheid'){const aktion=['Freigeben','Zurückgeben','Zurückziehen'][k];if(!confirm(aktion+' · '+blatt().nr+' '+rev().label+' · '+$('purpose').value+'?'))return;args={j,aktion,text:text('comment')}}
+if(op==='person')args={name:text('name'),rolle:$('rolle').selectedIndex+1}
+if(['key','sperren'].includes(op)){if(!confirm('Bisherigen Zugang für '+p.firmen[k].name+' entziehen?'))return;args={f:k}}
+if(op==='recht')args={f:k,ordner:[...new Set(p.blaetter.map(b=>b.ordner))][f],bau:picked('bau'+k).includes(f),pruefen:picked('pruefen'+k).includes(f)}
+if(op==='vorschau')args={firmen:picked('empfang'),blaetter:picked('dabei'),alt:picked('alt'),text:text('text')}
+if(op==='paket'&&(dirty||!confirm('Geprüftes Paket festhalten?'))){if(dirty)throw Error('Zuerst Änderungen als Vorschau speichern.');return}
+if(['versuch','bereit','abruf','bestaetigen','beleg'].includes(op)){
+args={k,f};const t=p.pakete.find(x=>x.id===k&&x.firma===f)
+if(op==='beleg'){save('Protokoll.json',t);return}
+if(op==='bereit'&&!confirm('Paket '+(k+1)+' für '+t.name+' bereitstellen?'))return
+if(op==='abruf'){const x=await api(op,args);await refresh();for(const d of x.dateien)download(d.datei,blob(d.bytes),'application/octet-stream',$('downloads'+k));return}
+}
+if(op==='archiv'){save('Projekt-'+project+'.json',await api(op));return}
+if(op==='plan'||op==='binden')args={bytes:await bytes('plan')}
+if(op==='planantwort'){save('delivery.draft.json',await api(op,p.bindung?{bytes:await bytes('plan')}:{request:JSON.parse(await file('req').text()),snapshot:JSON.parse(text('snapshot'))}));return}
+if(op==='snap'){$('snapshot').value=await file('snapFile').text();dirty=true;return}
+if(op==='site'){
+const x=await api(op,{j,f:num('target'),snapshot:text('snapshot')});await refresh()
+const el=$('files');el.textContent='Manifest · '+x.hash;el.append(document.createElement('br'))
+download('manifest.json',x.manifest,'application/json',el);download('snapshot.json',x.snapshot,'application/json',el);download('plan.png',blob(x.png),'image/png',el);return}
+if(op==='frage')args={antwort:JSON.parse(await file('frage').text())}
+if(op==='antwort')args={i:k,text:text('a'+k)}
+if(op==='antwortdatei'){save('Antwort.json',p.fragen[k]);return}
+if(op==='astra'){notice('Lokales Modell arbeitet …');const t=await api('astra',{text:text('question')});ai={...t,version:p.version,blaetter:Array.isArray(t.blaetter)?t.blaetter:[],firmen:Array.isArray(t.firmen)?t.firmen:[]};showAI();notice('Entwurf prüfen. Keine Änderung übernommen.');return}
+if(op==='discard'){ai=null;showAI();return}
+if(op==='apply'){
+if(ai.version!==p.version)throw Error('Vorschlag veraltet.')
+let t=text('correction')
+if(!admin){if(tab!==1||!$('comment'))throw Error('Erst Prüfung öffnen.');previous={comment:text('comment')};$('comment').value=t}
+else{
+if(tab!==3){if(!guard())return;tab=3;render()}
+previous={text:text('text'),empfang:picked('empfang'),dabei:picked('dabei')}
+$('text').value=t;for(const e of document.querySelectorAll('input[name=empfang],input[name=dabei]'))e.checked=(e.name==='empfang'?ai.firmen:ai.blaetter).includes(+e.value)
+}
+dirty=true;$('proposal').insertAdjacentHTML('beforeend',btn('back','Eingabe zurücknehmen'));return}
+if(op==='back'&&previous){if(previous.comment!=null)$('comment').value=previous.comment;else{$('text').value=previous.text;for(const e of document.querySelectorAll('input[name=empfang],input[name=dabei]'))e.checked=previous[e.name].includes(+e.value)}previous=null;showAI();return}
+const result=await api(op,args);if(result.key)modal('Einmalig sichtbar für '+p.firmen[k].name+' · '+result.key)
+if(op==='upload')revision=result.id
+if(op==='paket')tab=4
+ai=null;await refresh()
+}
+function run(promise){promise.catch(e=>notice(e.message,true))}
+$('enter').onsubmit=e=>{e.preventDefault();key=text('key');$('key').value='';run(projects(Number(location.hash.slice(1).split('/')[0])||0))}
+document.onclick=e=>{const b=e.target.closest('button[data-op]'),tr=e.target.closest('tr[data-i]');if(b){b.disabled=true;run(act(b.dataset.op,b.dataset.n).finally(()=>b.disabled=false))}else if(tr)run(act('choose',tr.dataset.i))}
+document.onchange=e=>{if(e.target.id==='projects'){if(guard())run(projects(num('projects')));else e.target.value=project}if(e.target.id==='purpose'){if(guard()){z=e.target.selectedIndex;ai=null;run(refresh())}else e.target.selectedIndex=z}}
+document.oninput=e=>{if(e.target.id==='search'){if(tab!==0){if(!guard())return;const t=text('search');tab=0;render();$('search').focus();$('search').value=t}for(const tr of document.querySelectorAll('tr[data-i]'))tr.hidden=!tr.textContent.toLowerCase().includes(text('search').toLowerCase())}else if(e.target.closest('main'))dirty=true}
+document.onkeydown=e=>{if(e.ctrlKey&&e.key==='k'&&$('search')){e.preventDefault();$('search').focus()}if(e.key==='Escape'&&$('search')){$('search').value='';for(const tr of document.querySelectorAll('tr[data-i]'))tr.hidden=false}if(e.key==='Enter'&&e.target.matches('tr[data-i]'))e.target.click();if(e.key==='ArrowDown'&&e.target.id==='search')document.querySelector('tr[data-i]:not([hidden])')?.focus()}
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}}
+</script></html>

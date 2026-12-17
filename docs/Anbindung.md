@@ -2,11 +2,13 @@
 
 ## Im aktuellen Programm
 
+Für den gemeinsamen Arbeitsablauf siehe [Projektdienst](Projektdienst.md). Der [Einzelplatz](Planlauf.md) und der Dienst verwenden den gemeinsamen [PLAN-Adapter](../src/planauftrag.rs).
+
 Der lokale Leser öffnet einen gespeicherten Stand im SQLite-Format 2. Die Verbindung ist schreibgeschützt. Header, Schema, Revision und SHA-256-Prüfwerte der Daten werden geprüft. Die Objektverweise müssen mit den Ebenen und den zugehörigen Wänden übereinstimmen. Ein fremdes Format, eine unvollständige Zuordnung oder beschädigte Prüfdaten führen zu einer Fehlermeldung. Der bisher geöffnete Stand bleibt verfügbar.
 
 Je Ebene zeigt die Fachansicht „Register des eingelesenen Stands“. Grundlage sind die übernommenen Zeichenobjekte. Modellumfang nach Geschoss, ohne Planfreigabe. Die Anzeige macht keine Annahmen zu unbekannten fachlichen Eigenschaften.
 
-Der Arbeitsentwurf im Format `kionov.fach/1` enthält Modul, Projekt, Revision, Prüfwert und Bearbeitungszustand. Ein anderer Quellstand wird beim Laden abgewiesen. Speichern verwendet einen neuen Namen und prüft das Ergebnis durch Wiederlesen. Die Quelle bleibt unverändert. Zwischenstände sind lokal. Eine Serververbindung ist nicht erforderlich.
+Das [lokale Archiv](Planlauf.md) im Format `kionov.cde/2` enthält Modul, Projekt, Revision, Prüfwert und Bearbeitungszustand. Ein anderer Quellstand wird beim Laden abgewiesen. Speichern verwendet einen neuen Namen und prüft das Ergebnis durch Wiederlesen. Die Quelle bleibt unverändert. Zwischenstände sind lokal. Eine Serververbindung ist nicht erforderlich.
 
 ## Vorgeschlagene Übergabe
 

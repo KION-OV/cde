@@ -4,11 +4,16 @@ mod anzeige;
 mod app;
 mod auswertung;
 mod design;
+mod dienst;
 mod entwurf;
 mod fach;
 mod kplan;
 mod plan;
+mod planauftrag;
 mod profil;
+mod qr;
+mod register;
+mod site;
 
 use eframe::egui;
 use std::{path::PathBuf, sync::atomic::AtomicBool};
@@ -21,6 +26,11 @@ fn main() -> Result<(), String> {
     let mut size = [1440., 900.];
     while let Some(a) = args.next() {
         match a.to_str() {
+            Some("--serve") => {
+                return dienst::start(PathBuf::from(
+                    args.next().ok_or("Pfad zur Projektdatenbank fehlt")?,
+                ))
+            }
             Some("--check") => pruefen = true,
             Some("--grat") => grat = true,
             Some("--capture") => {
@@ -61,7 +71,7 @@ fn main() -> Result<(), String> {
         plan::Plan::beispiel()
     };
     if pruefen {
-        let d = fach::Fach::default();
+        let d = fach::Fach::neu(quelle.bezug.beispiel);
         if !d.gueltig() || !d.vorschlag().gueltig() {
             return Err("Fachbeispiel ungültig.".into());
         }

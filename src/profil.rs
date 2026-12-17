@@ -5,10 +5,11 @@ pub const FOKUS: &str = "";
 pub const SYMBOL: usize = 10;
 pub const TITEL: &str = "Planlieferung 07";
 pub const OBJEKT: &str = "Planrevision";
-pub const QUELLE: &str = "Tragwerk · Projektstand 07";
+pub const QUELLE: &str = "Beispiel · PLAN P27";
 pub const AUFTRAG: &str = "Welche Pläne kann ich für den Versand vorbereiten?";
 pub const AKTION: &str = "Verteiler vorbereiten";
-pub const GRENZE:&str = "Lokales Register mit Beispieldaten. Es erfolgt kein Versand und keine rechtswirksame Freigabe.";
+pub const GRENZE: &str =
+    "Lokale Rollenansicht. Es erfolgt kein Versand und keine rechtswirksame Freigabe.";
 pub const ID: &str = "cde";
 pub const NAME: &str = "KIONOV.cde";
 pub const ZUSATZ: &str = ".cde";
