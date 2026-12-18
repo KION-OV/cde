@@ -170,6 +170,51 @@ def run(root):
                 with (OUTPUT / name).open("xb") as f:
                     f.write(data)
         print("SITE", final["hash"], q["operationId"], flush=True)
+        api("antwort", i=0, text="Bestand prüfen")
+        assert api("antwortdatei", i=0)["result"] == reply(q)["result"]
+        time.sleep(1.05)
+        source, order = issue(transfer=True)
+        doc = reply(order)
+        payload = doc["result"]["payload"]
+        at = json.loads(source["manifest"])["fetchedAt"]
+        ob = payload["observation"]
+        ob.update(author="Team", at=at, photo="sha256:" + digest(img), note="Intern")
+        def line(n, kind, amount, unit):
+            return dict(entryId=str(n)*32, versionId=str(n+3)*32, taskId="V1",
+                        observationId=ob["id"], date=at[:10], kind=kind, description="Wand",
+                        quantity=amount, unit=unit, photoHash=ob["photo"], recordedAt=at,
+                        startUtc="08:00", endUtc="09:30", breakMinutes=10, measurement="2 x 3,25")
+        work = line(1, "work", 6.5, "m²")
+        stop = line(2, "interruption", 81, "min")
+        payload["schedule"] = dict(schemaVersion="kionov.site-schedule/1", entries=[work, stop])
+        api("frage", antwort=doc, deny=True)
+        stop["quantity"] = 80
+        api("frage", antwort=doc)
+        api("frage", antwort=doc, grund="Doppelt", deny=True)
+        api("terminbeleg", i=1, deny=True)
+        totals = api("sicht")["fragen"][1]["cde"]["summen"]
+        assert totals == {"V1": dict(milli=6500, min=80, unit="m²", nacharbeit=0)}
+        api("antwort", i=1, text="Geprüft", entscheidung="geprüft", zuordnung=totals)
+        assert api("antwortdatei", i=1)["result"] == doc["result"]
+        evidence = api("terminbeleg", i=1)["result"]["payload"]
+        assert "note" not in evidence["observation"] and "startUtc" not in evidence["schedule"]["entries"][0]
+        api("terminbeleg", keys[1], i=1, deny=True)
+        work.update(versionId="a"*32, measurement="2 x 3", quantity=6)
+        api("frage", antwort=doc, grund="Aufmaß korrigiert", deny=True)
+        time.sleep(1.05)
+        source, order = issue(transfer=True)
+        doc["request"] = order
+        doc["result"]["undoRef"] = order["operationId"]
+        api("frage", antwort=doc, grund="Aufmaß korrigiert")
+        api("terminbeleg", i=1, deny=True)
+        api("terminbeleg", i=2, deny=True)
+        totals = api("sicht")["fragen"][2]["cde"]["summen"]
+        assert totals["V1"]["milli"] == 6000
+        api("antwort", i=2, text="Neu geprüft", entscheidung="geprüft", zuordnung=totals)
+        api("siteEntzug", j=0, f=2, operationId=order["operationId"])
+        api("antwortdatei", i=2, deny=True)
+        api("terminbeleg", i=2, deny=True)
+        print("SITE · 6,5 m² und 80 Minuten, Korrektur, Entzug OK")
         sync("A")
         local = root / "A/Arbeit/Statik/Tagebuch.txt"
         local.parent.mkdir(exist_ok=True)

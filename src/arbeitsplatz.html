@@ -120,11 +120,26 @@ function exchange(){snapshotRaw=null;
 let q=p.bindung||{}
 return '<section><h2>KIONOV.plan</h2><p>'+esc(p.quelle?.revision||'Noch kein Modell')+'</p><small>'+esc(p.quelle?.digest)+'</small><p>Für die Verknüpfung und vor Rückgabe die aktuelle Quelle auswählen.</p>'+field('plan','Quelle .kplan','','file')+'<div class="row">'+btn('plan','Modellstand übernehmen')+btn('binden','Persönlichen Auftrag verknüpfen')+'</div><p>'+esc(p.bindung?q.operationId+' · '+q.focus.join(', '):'Kein persönlicher Auftrag verbunden')+'</p>'+(!p.bindung?field('req','Alternativer CDE-Auftrag','','file'):btn('loesen','Auftrag lösen'))+btn('planantwort','delivery.draft herunterladen')+'</section>'+
 '<section><h2>SITE · '+esc(blatt()?.nr)+' '+esc(rev()?.label)+'</h2><p>Bestätigten Snapshot einlesen oder die fehlenden Angaben ergänzen. Nur erlaubte Räume aufnehmen.</p>'+field('snapFile','snapshot.json','','file')+btn('snap','Einlesen')+'<textarea id="snapshot" rows="12">'+esc(JSON.stringify({projectId:p.quelle?.projekt_id||'',modelId:q.modelId||'',revisionId:q.revisionId||'',snapshotHash:q.snapshotHash||'',drawing:blatt()?.nr||'',rooms:[],planHash:rev()?.hash||'',kplanDigest:p.quelle?.digest||''},null,2))+'</textarea><select id="target">'+p.firmen.slice(1).map((f,i)=>'<option value="'+(i+1)+'">'+esc(f.name)+'</option>').join('')+'</select><p><label><input id="transfer" autocomplete="off" type="checkbox"> SITE darf für diese Ausgabe und diesen Empfänger eine Rückfrage mit Dateien ausgeben</label></p>'+btn('site','Offline-Paket erzeugen')+'<div id="files"></div></section>'+
-'<section><h2>SITE-Ausgaben</h2><p>Unabhängige Freigabeliste separat pflegen. Bei Entzug den bisherigen Manifestprüfwert auch auf den Geräten entfernen.</p>'+p.site.map((e,i)=>{const m=e.manifest;return '<hr><b>'+esc(m.request.release.issue)+'</b><p>'+esc(m.fetchedAt+' UTC · '+(e.entzogen?e.entzogen.grund:m.transfer?'Übertragung erlaubt bis '+m.expiresAt+' UTC':'Nur lokale Arbeit'))+'</p><small>'+esc(e.hash)+'</small>'+(m.transfer&&!e.entzogen?btn('siteEntzug','Übertragung entziehen',i):'')}).reverse().join('')+'</section><section><h2>Rückfragen</h2>'+field('frage','site.draft.json','','file')+btn('frage','Rückgabe prüfen und übernehmen')+p.fragen.map((x,i)=>'<hr><p>'+esc(x.result.payload.drawing+' · '+x.result.payload.observation.room+' · '+x.result.payload.observation.question)+'</p><textarea id="a'+i+'">'+esc(x.antwort?.text)+'</textarea>'+btn('antwort','Antwort speichern',i)+btn('antwortdatei','Antwort exportieren',i)).join('')+'</section>'
+'<section><h2>SITE-Ausgaben</h2><p>Unabhängige Freigabeliste separat pflegen. Bei Entzug den bisherigen Manifestprüfwert auch auf den Geräten entfernen.</p>'+p.site.map((e,i)=>{const m=e.manifest;return '<hr><b>'+esc(m.request.release.issue)+'</b><p>'+esc(m.fetchedAt+' UTC · '+(e.entzogen?e.entzogen.grund:m.transfer?'Übertragung erlaubt bis '+m.expiresAt+' UTC':'Nur lokale Arbeit'))+'</p><small>'+esc(e.hash)+'</small>'+(m.transfer&&!e.entzogen?btn('siteEntzug','Übertragung entziehen',i):'')}).reverse().join('')+'</section><section><h2>Rückfragen</h2>'+field('frage','site.draft.json','','file')+field('korrektur','Bei neuer Belegrevision den Änderungsgrund angeben')+btn('frage','Rückfrage prüfen und erfassen')+p.fragen.map(questionCard).join('')+'</section>'
 }
 function documents(){
 let latest=new Map(p.docs.map(d=>[d.name,d]))
 return '<section><h2>Arbeitsordner · Projekt '+project+'</h2><p>Arbeitsdateien werden getrennt von freigegebenen Plänen geführt. Lokaler Ordner <b>Arbeit</b> · <a href="/sync.ps1" download="KIONOV-Sync.ps1">Windows-Synchronisation</a></p>'+(p.rolle<2?field('folder','Ordner oder Unterordner',blatt()?.ordner)+field('workfile','Datei','','file')+btn('work','Version hochladen','',true):'')+'</section>'+Array.from(latest.values(),d=>'<section><h3>'+esc(d.name)+'</h3><p>'+esc(d.wer)+' · '+stamp(d.zeit)+'</p>'+(d.hash?btn('download', 'Herunterladen',d.n)+(d.write?btn('syncMove','Umbenennen',d.n)+btn('trash','Archivieren',d.n):''):'Archiviert')+'<details><summary>Versionen</summary>'+p.docs.filter(x=>x.name===d.name&&x.hash).reverse().map(x=>'<p>'+stamp(x.zeit)+' · '+esc(x.wer)+' '+btn('download','Original',x.n)+(d.write&&d.n!==x.n?btn('recover','Als neue Version übernehmen',x.n):'')+'</p>').join('')+'</details></section>').join('')
+}
+function questionCard(x,i){
+ const d=x.result.payload,o=d.observation,c=x.cde||{},items=d.schedule?.entries||[],tasks=Object.entries(c.summen||{})
+ const source=p.site.find(e=>e.manifest.request.operationId===x.request.operationId)
+ const blocked=p.fragen.slice(i+1).some(y=>y.request.operationId===x.request.operationId||y.cde?.vorgaenger===i)?'Durch Korrektur ersetzt':source?.entzogen?.grund
+ const labels={work:'Leistung',interruption:'Unterbrechung',rework:'Nacharbeit'}
+ const summary=tasks.map(([task,t],n)=>check('task'+i,n,task+' · '+t.milli/1000+' '+t.unit+' · '+t.min+' min Unterbrechung · '+t.nacharbeit+' Nacharbeiten',false)).join('')
+ return '<hr><h3>'+esc(d.drawing)+' · Raum '+esc(o.room)+' · '+esc(c.status||'offen')+'</h3><p>'+esc(x.request.release.issue)+' · '+esc(x.request.revisionId)+'</p><small>'+esc(x.request.operationId)+' · '+esc(source?.hash)+'</small><p>Aufnahme '+esc(o.id)+' · '+esc(o.author)+' · '+esc(o.at)+'</p><small>'+esc(o.photo)+'</small><p>'+esc(o.question)+'</p>'+
+ (c.grund?'<p>Korrektur zu Nr. '+(c.vorgaenger+1)+' · '+esc(c.grund)+'</p>':'')+
+ items.map(t=>'<section><b>'+esc(t.taskId)+' · '+esc(labels[t.kind])+' · '+esc(t.date)+'</b><p>'+esc(t.description)+' · '+esc(t.quantity)+' '+esc(t.unit)+'</p><p>'+esc(t.kind==='interruption'?t.startUtc+' – '+t.endUtc+' UTC · Pause '+t.breakMinutes+' min':t.kind==='work'?'Aufmaß '+t.measurement:'')+'</p><small>Eintrag '+esc(t.entryId)+' · Version '+esc(t.versionId)+' · '+esc(t.recordedAt)+'</small></section>').join('')+
+ '<details><summary>Prüfverlauf Nr. '+(i+1)+'</summary>'+ (c.verlauf||[]).map(e=>'<p>'+stamp(e.zeit)+' · '+esc(e.aktion)+' '+esc(e.entscheidung)+' '+esc(e.text)+' '+esc(e.hash)+'</p>').join('')+'</details>'+
+ (blocked?'<p>'+esc(blocked)+'</p>':'<label>Antwort oder Korrekturbedarf<textarea id="a'+i+'">'+esc(x.antwort?.text)+'</textarea></label>'+
+ (items.length?'<p>Vorgang und Einheit mit dem Terminplan abgleichen. Eine Prüfung ändert keinen Termin.</p>'+summary+'<select aria-label="Prüfergebnis" id="decision'+i+'"><option>offen</option><option>zurückgegeben</option><option>geprüft</option></select>':'')+
+ btn('antwort','Antwort und Prüfung speichern',i)+(x.antwort&&(!items.length||['geprüft','zurückgegeben'].includes(c.status))?btn('antwortdatei','Gespeicherte Antwort für SITE',i):'')+
+ (items.length&&c.status==='geprüft'?btn('terminbeleg','Entwurf für SCHEDULE exportieren',i):''))
 }
 function inventory(x){
  const t=x.index
@@ -345,9 +360,17 @@ if(transfer&&!confirm('Übertragung für '+blatt().nr+' '+rev().label+' an '+p.f
 const x=await api(op,{j,f:recipient,transfer,snapshot:snapshotRaw??text('snapshot')});await refresh()
 const el=$('files');el.textContent='Manifest · '+x.hash;el.append(document.createElement('br'))
 download('manifest.json',x.manifest,'application/json',el);download('snapshot.json',x.snapshot,'application/json',el);download('plan.png',blob(x.png),'image/png',el);return}
-if(op==='frage')args={antwort:JSON.parse(await file('frage').text())}
-if(op==='antwort')args={i:k,text:text('a'+k)}
-if(op==='antwortdatei'){save('Antwort.json',p.fragen[k]);return}
+if(op==='frage')args={grund:text('korrektur'),antwort:JSON.parse(await file('frage').text())}
+if(op==='antwort'){
+ const totals=p.fragen[k].cde?.summen
+ args={i:k,text:text('a'+k),entscheidung:text('decision'+k),zuordnung:totals&&picked('task'+k).length===Object.keys(totals).length?totals:null}
+}
+if(op==='antwortdatei'||op==='terminbeleg'){
+ if(dirty)throw Error('Eingaben zuerst speichern oder neu laden.')
+ if(!confirm(op==='terminbeleg'?'Geprüften Entwurf für den berechtigten Terminplaner lokal sichern? Die Entscheidung über Fortschritt bleibt in SCHEDULE.':'Antwort mit ursprünglicher Rückfrage nur für den SITE-Paketempfänger sichern?'))return
+ const reply=await api(op,{i:k})
+ save(op==='terminbeleg'?'site.draft.json':'Antwort.json',reply);await refresh();return
+}
 if(op==='freshAI'){resetAI();$('question').value='';showAI();return}
 if(op==='astra'){
  if(waitingAI)return

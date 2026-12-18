@@ -19,6 +19,8 @@ use std::{
 };
 #[path = "betrieb.rs"]
 mod betrieb;
+#[path = "nachweis.rs"]
+mod nachweis;
 type R<T> = Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -748,8 +750,12 @@ impl Projekt {
                     .push(json!({"manifest":m,"j":j,"f":f,"hash":hash(&bytes),"wer":a}));
                 out = json!({"manifest":String::from_utf8(bytes).map_err(err)?,"snapshot":q["snapshot"],"png":r.rev[j].datei,"hash":self.site.last().unwrap()["hash"]})
             }
-            "frage" if a == 0 => {
-                let x = &q["antwort"];
+            "frage" | "antwort" | "antwortdatei" | "terminbeleg" if a == 0 => {
+                let x = if op == "frage" {
+                    &q["antwort"]
+                } else {
+                    self.fragen.get(i).ok_or("Rückfrage fehlt")?
+                };
                 let req = &x["request"];
                 let res = &x["result"];
                 let data = &res["payload"];
@@ -816,15 +822,12 @@ impl Projekt {
                             .as_array()
                             .is_some_and(|ids| ids.iter().skip(1).any(|s| s == &ob["room"]))
                         && ort.iter().all(|n| (0.0..=1.0).contains(n))
-                        && !self.fragen.iter().any(|e| e["request"] == *req),
+                        && req["focus"][0] == data["drawing"],
                     "SITE-Rückgabe ungültig oder doppelt",
                 )?;
                 feld(ob, "target")?;
                 feld(ob, "question")?;
-                self.fragen.push(x.clone())
-            }
-            "antwort" if a == 0 && i < self.fragen.len() => {
-                self.fragen[i]["antwort"] = json!({"text":feld(q,"text")?,"zeit":jetzt(),"wer":a})
+                out = nachweis::bearbeiten(db, &mut self.fragen, q, eintrag)?;
             }
             _ => return Err("Aktion nicht zulässig oder Ziel fehlt".into()),
         }
