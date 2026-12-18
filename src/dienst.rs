@@ -1858,7 +1858,10 @@ fn site_ruecklauf() -> R<()> {
         snapshot["snapshotHash"]
     );
     let daily = std::env::var_os("CDE_SITE_TAGESBELEG").is_some_and(|s| s == "1");
-    let file = if daily {
+    let night = std::env::var_os("CDE_SITE_NACHTBELEG").is_some_and(|s| s == "1");
+    need(!(night && daily), "Tag und Nacht getrennt prüfen")?;
+    let folder_name = if night { "Nachtbeleg" } else { "Tagesbeleg" };
+    let file = if daily || night {
         need(
             manifest["request"]["projectId"] == "SYNTHETISCH-CDE-SITE"
                 && snapshot["projectId"] == plan.bezug.projekt_id
@@ -1866,7 +1869,7 @@ fn site_ruecklauf() -> R<()> {
                 && snapshot["drawing"] == "T-201",
             "Nur für das synthetische Testprojekt",
         )?;
-        root.join("Tagesbeleg/site.draft.json")
+        root.join(folder_name).join("site.draft.json")
     } else {
         let folder = root.join("SITE");
         std::fs::read_dir(folder)
@@ -1941,11 +1944,38 @@ fn site_ruecklauf() -> R<()> {
     let original = api(&mut db, &admin, &key, &q)?;
     assert_eq!(sicht["blaetter"][0]["rev"][0]["hash"], original["hash"]);
     assert_eq!(original["quelle"], json!(p.quelle));
-    if daily {
+    if daily || night {
         let payload = &x["result"]["payload"];
         assert_eq!(payload["observation"]["room"], "R1");
-        assert_eq!(payload["schedule"]["entries"].as_array().unwrap().len(), 2);
-        let totals = json!({"V1":{"milli":6500,"unit":"m²","min":80,"nacharbeit":0}});
+        let entries = payload["schedule"]["entries"]
+            .as_array()
+            .ok_or("SITE-Belege fehlen")?;
+        let (totals, text) = if night {
+            assert_eq!(entries.len(), 1);
+            let e = &entries[0];
+            for (key, value) in [
+                ("taskId", "V1"),
+                ("kind", "interruption"),
+                ("unit", "min"),
+                ("date", "2026-12-16"),
+                ("startUtc", "23:30"),
+                ("endDate", "2026-12-17"),
+                ("endUtc", "01:15"),
+                ("breakDate", "2026-12-17"),
+                ("breakStartUtc", "00:15"),
+            ] {
+                assert_eq!(e[key], value, "{key}");
+            }
+            assert_eq!(e["breakMinutes"], 15);
+            assert_eq!(e["quantity"].as_f64(), Some(90.0));
+            (json!({"V1":{"milli":0,"unit":"","min":90,"nacharbeit":0}}),"Synthetische Prüfung für V1 im Raum R1. 105 Minuten über Mitternacht abzüglich 15 Minuten Pause.")
+        } else {
+            assert_eq!(entries.len(), 2);
+            (
+                json!({"V1":{"milli":6500,"unit":"m²","min":80,"nacharbeit":0}}),
+                "Synthetische Prüfung für V1 im Raum R1. 6,5 m² Putz und 80 Minuten Unterbrechung.",
+            )
+        };
         let visible = api(&mut db, &admin, &lead, &json!({"op":"sicht","id":1,"z":0}))?;
         assert_eq!(visible["fragen"][0]["cde"]["summen"], totals);
         let mut export = json!({"op":"terminbeleg","id":1,"z":0,"i":0,"version":1});
@@ -1954,7 +1984,7 @@ fn site_ruecklauf() -> R<()> {
             &mut db,
             &admin,
             &lead,
-            &json!({"op":"antwort","id":1,"z":0,"i":0,"version":1,"entscheidung":"geprüft","text":"Synthetische Prüfung für V1 im Raum R1. 6,5 m² Putz und 80 Minuten Unterbrechung.","zuordnung":totals}),
+            &json!({"op":"antwort","id":1,"z":0,"i":0,"version":1,"entscheidung":"geprüft","text":text,"zuordnung":totals}),
         )?;
         export["version"] = json!(2);
         let draft = api(&mut db, &admin, &lead, &export)?;
@@ -1962,12 +1992,20 @@ fn site_ruecklauf() -> R<()> {
         let result = &draft["result"]["payload"];
         assert_eq!(result["observation"]["photo"], photo);
         assert!(result["observation"].get("note").is_none());
-        for (i, t) in payload["schedule"]["entries"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .enumerate()
-        {
+        assert_eq!(
+            result["schedule"]["schemaVersion"],
+            "kionov.site-schedule/1"
+        );
+        assert_eq!(
+            result["schedule"]["entries"].as_array().unwrap().len(),
+            entries.len()
+        );
+        if night {
+            let mut expected = entries[0].clone();
+            expected.as_object_mut().unwrap().remove("measurement");
+            assert_eq!(result["schedule"]["entries"][0], expected);
+        }
+        for (i, t) in entries.iter().enumerate() {
             for field in [
                 "entryId",
                 "versionId",
@@ -1994,7 +2032,7 @@ fn site_ruecklauf() -> R<()> {
             "Vorhandener Terminbeleg weicht ab. Kein Überschreiben.",
         )?;
         println!(
-            "Tagesbeleg · {} · Manifest {} · Export {}",
+            "{folder_name} · {} · Manifest {} · Export {}",
             hash(&data),
             hash(&bytes),
             hash(&output)
