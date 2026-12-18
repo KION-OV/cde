@@ -1857,13 +1857,25 @@ fn site_ruecklauf() -> R<()> {
         manifest["request"]["snapshotHash"],
         snapshot["snapshotHash"]
     );
-    let folder = root.join("SITE");
-    let file = std::fs::read_dir(folder)
-        .map_err(err)?
-        .flatten()
-        .map(|d| d.path().join("site.draft.json"))
-        .find(|p| p.is_file())
-        .ok_or("SITE-Antwort fehlt")?;
+    let daily = std::env::var_os("CDE_SITE_TAGESBELEG").is_some_and(|s| s == "1");
+    let file = if daily {
+        need(
+            manifest["request"]["projectId"] == "SYNTHETISCH-CDE-SITE"
+                && snapshot["projectId"] == plan.bezug.projekt_id
+                && snapshot["revisionId"] == plan.bezug.revision
+                && snapshot["drawing"] == "T-201",
+            "Nur für das synthetische Testprojekt",
+        )?;
+        root.join("Tagesbeleg/site.draft.json")
+    } else {
+        let folder = root.join("SITE");
+        std::fs::read_dir(folder)
+            .map_err(err)?
+            .flatten()
+            .map(|d| d.path().join("site.draft.json"))
+            .find(|p| p.is_file())
+            .ok_or("SITE-Antwort fehlt")?
+    };
     let data = std::fs::read(&file).map_err(err)?;
     let x: V = serde_json::from_slice(&data).map_err(err)?;
     let photo = feld(&x["result"]["payload"]["observation"], "photo")?;
@@ -1910,7 +1922,10 @@ fn site_ruecklauf() -> R<()> {
         [serde_json::to_vec(&p).map_err(err)?],
     )
     .map_err(err)?;
-    bestand(&db, "")?;
+    let lead = format!("oidc:{}", token(&db)?);
+    let admin = hash(lead.as_bytes());
+    bestand(&db, &admin)?;
+
     let (person, generation): (String, String) = db
         .query_row(
             "SELECT person,generation FROM bindung WHERE projekt=1 AND wer=2",
@@ -1920,11 +1935,70 @@ fn site_ruecklauf() -> R<()> {
         .map_err(err)?;
     let mut q = json!({"op":"viewSicht","id":1,"z":0,"_generation":generation});
     let key = format!("oidc:{person}");
-    let sicht = api(&mut db, "", &key, &q)?;
+    let sicht = api(&mut db, &admin, &key, &q)?;
     q["op"] = json!("viewDatei");
     q["j"] = json!(0);
-    let original = api(&mut db, "", &key, &q)?;
+    let original = api(&mut db, &admin, &key, &q)?;
     assert_eq!(sicht["blaetter"][0]["rev"][0]["hash"], original["hash"]);
     assert_eq!(original["quelle"], json!(p.quelle));
+    if daily {
+        let payload = &x["result"]["payload"];
+        assert_eq!(payload["observation"]["room"], "R1");
+        assert_eq!(payload["schedule"]["entries"].as_array().unwrap().len(), 2);
+        let totals = json!({"V1":{"milli":6500,"unit":"m²","min":80,"nacharbeit":0}});
+        let visible = api(&mut db, &admin, &lead, &json!({"op":"sicht","id":1,"z":0}))?;
+        assert_eq!(visible["fragen"][0]["cde"]["summen"], totals);
+        let mut export = json!({"op":"terminbeleg","id":1,"z":0,"i":0,"version":1});
+        assert!(api(&mut db, &admin, &lead, &export).is_err());
+        api(
+            &mut db,
+            &admin,
+            &lead,
+            &json!({"op":"antwort","id":1,"z":0,"i":0,"version":1,"entscheidung":"geprüft","text":"Synthetische Prüfung für V1 im Raum R1. 6,5 m² Putz und 80 Minuten Unterbrechung.","zuordnung":totals}),
+        )?;
+        export["version"] = json!(2);
+        let draft = api(&mut db, &admin, &lead, &export)?;
+        assert_eq!(draft["request"], manifest["request"]);
+        let result = &draft["result"]["payload"];
+        assert_eq!(result["observation"]["photo"], photo);
+        assert!(result["observation"].get("note").is_none());
+        for (i, t) in payload["schedule"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            for field in [
+                "entryId",
+                "versionId",
+                "quantity",
+                "unit",
+                "taskId",
+                "photoHash",
+            ] {
+                assert_eq!(result["schedule"]["entries"][i][field], t[field]);
+            }
+        }
+        let path = file.with_file_name("terminbeleg.json");
+        let output = serde_json::to_vec_pretty(&draft).map_err(err)?;
+        match std::fs::File::create_new(&path) {
+            Ok(mut target) => {
+                target.write_all(&output).map_err(err)?;
+                target.sync_all().map_err(err)?;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(err(e)),
+        }
+        need(
+            std::fs::read(&path).map_err(err)? == output,
+            "Vorhandener Terminbeleg weicht ab. Kein Überschreiben.",
+        )?;
+        println!(
+            "Tagesbeleg · {} · Manifest {} · Export {}",
+            hash(&data),
+            hash(&bytes),
+            hash(&output)
+        );
+    }
     Ok(())
 }
