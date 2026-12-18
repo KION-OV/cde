@@ -13,6 +13,59 @@ fn zeit(s: &str) -> R<i64> {
     need(h < 24 && m < 60 || h == 24 && m == 0, "UTC-Zeit ungültig")?;
     Ok(h * 60 + m)
 }
+// Alle Minuten beziehen sich auf 00:00 UTC des ausdrücklich genannten Starttags.
+fn unterbrechung(db: &Connection, t: &V, day: &str, at: &str) -> R<i64> {
+    let next: Option<String> = db
+        .query_row("SELECT date(?1,'+1 day')", [day], |r| r.get(0))
+        .map_err(err)?;
+    let offset = |d: &V| -> R<i64> {
+        if d.as_str() == Some(day) {
+            Ok(0)
+        } else if next
+            .as_ref()
+            .is_some_and(|n| d.as_str() == Some(n.as_str()))
+        {
+            Ok(1440)
+        } else {
+            Err("UTC-Datum muss Starttag oder direkter Folgetag sein".into())
+        }
+    };
+    let clock = |k: &str| zeit(t[k].as_str().ok_or("UTC-Uhrzeit fehlt")?);
+    let start = clock("startUtc")?;
+    let end = offset(t.get("endDate").unwrap_or(&t["date"]))? + clock("endUtc")?;
+    let gross = end - start;
+    need(start<1440&&(1..=1440).contains(&gross),"UTC-Zeitraum muss positiv und höchstens 24 Stunden lang sein. Bei Tageswechsel den Folgetag angeben.")?;
+    let recorded: bool = db
+        .query_row(
+            "SELECT COALESCE(datetime(?1,printf('+%d minutes',?2))<=?3,0)",
+            params![day, end, at],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    need(recorded, "Ende liegt nach der Erfassung")?;
+    let pause = t["breakMinutes"]
+        .as_u64()
+        .filter(|n| *n < gross as u64)
+        .ok_or("Pausenminuten prüfen. Nettozeit muss positiv bleiben.")? as i64;
+    match (t.get("breakDate"), t.get("breakStartUtc")) {
+        (None, None) => {} // Ohne Lage ist nur die Dauer belegt.
+        (Some(d), Some(_)) if pause > 0 => {
+            let minute = clock("breakStartUtc")?;
+            let from = offset(d)? + minute;
+            need(
+                minute < 1440 && from >= start && from + pause <= end,
+                "Pause muss vollständig in der Unterbrechung liegen",
+            )?;
+        }
+        _ => {
+            return Err(
+                "Pausentag und Pausenbeginn gemeinsam und nur bei positiver Pause angeben".into(),
+            )
+        }
+    }
+    Ok(gross - pause)
+}
+
 fn menge(s: &str) -> R<i128> {
     let mut n = 1i128;
     let mut div = 1;
@@ -85,6 +138,9 @@ fn pruefen(db: &Connection, x: &V) -> R<V> {
                 "unit",
                 "startUtc",
                 "endUtc",
+                "endDate",
+                "breakDate",
+                "breakStartUtc",
                 "breakMinutes",
                 "measurement",
                 "photoHash",
@@ -123,7 +179,16 @@ fn pruefen(db: &Connection, x: &V) -> R<V> {
         let total = tasks
             .entry(task.to_owned())
             .or_insert_with(|| json!({"milli":0,"unit":"","min":0,"nacharbeit":0}));
-        match feld(t, "kind")? {
+        let kind = feld(t, "kind")?;
+        need(
+            t["kind"] == kind
+                && (kind == "interruption"
+                    || ["endDate", "breakDate", "breakStartUtc"]
+                        .iter()
+                        .all(|k| t.get(*k).is_none())),
+            "Endtag und Pausenlage gehören nur zu Unterbrechungen",
+        )?;
+        match kind {
             "work" => {
                 let n = menge(feld(t, "measurement")?)?;
                 need(
@@ -138,12 +203,7 @@ fn pruefen(db: &Connection, x: &V) -> R<V> {
                 total["milli"] = json!(total["milli"].as_i64().unwrap() + n as i64);
             }
             "interruption" if unit == "min" => {
-                let pause = t["breakMinutes"]
-                    .as_u64()
-                    .filter(|n| *n < 1440)
-                    .ok_or("Pause prüfen")?;
-                let minutes =
-                    zeit(feld(t, "endUtc")?)? - zeit(feld(t, "startUtc")?)? - pause as i64;
+                let minutes = unterbrechung(db, t, day, at)?;
                 need(
                     amount == minutes as f64,
                     "Unterbrechung widerspricht UTC-Zeiten und Pause",
@@ -380,4 +440,26 @@ pub(super) fn bearbeiten(db: &Connection, all: &mut Vec<V>, q: &V, source: &V) -
         .ok_or("Prüfverlauf fehlt")?
         .push(event);
     Ok(out)
+}
+
+#[cfg(test)]
+#[test]
+fn utc_nachtpause() -> R<()> {
+    let db = Connection::open_in_memory().map_err(err)?;
+    let t = json!({"date":"2026-12-16","startUtc":"23:30","endDate":"2026-12-17","endUtc":"01:15","breakDate":"2026-12-17","breakStartUtc":"00:15","breakMinutes":15});
+    let check = |v: &V| unterbrechung(&db, v, "2026-12-16", "2026-12-17 01:15:00");
+    assert_eq!(check(&t)?, 90);
+    assert!(unterbrechung(&db, &t, "2026-12-16", "2026-12-17 01:14:59").is_err());
+    let mut bad = t.clone();
+    bad["breakStartUtc"] = json!("01:01");
+    assert!(check(&bad).is_err());
+    bad.as_object_mut().unwrap().remove("breakStartUtc");
+    assert!(check(&bad).is_err());
+    bad.as_object_mut().unwrap().remove("breakDate");
+    assert_eq!(check(&bad)?, 90);
+    bad["endDate"] = V::Null;
+    assert!(check(&bad).is_err());
+    bad.as_object_mut().unwrap().remove("endDate");
+    assert!(check(&bad).is_err());
+    Ok(())
 }

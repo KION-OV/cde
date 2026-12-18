@@ -126,6 +126,11 @@ function documents(){
 let latest=new Map(p.docs.map(d=>[d.name,d]))
 return '<section><h2>Arbeitsordner · Projekt '+project+'</h2><p>Arbeitsdateien werden getrennt von freigegebenen Plänen geführt. Lokaler Ordner <b>Arbeit</b> · <a href="/sync.ps1" download="KIONOV-Sync.ps1">Windows-Synchronisation</a></p>'+(p.rolle<2?field('folder','Ordner oder Unterordner',blatt()?.ordner)+field('workfile','Datei','','file')+btn('work','Version hochladen','',true):'')+'</section>'+Array.from(latest.values(),d=>'<section><h3>'+esc(d.name)+'</h3><p>'+esc(d.wer)+' · '+stamp(d.zeit)+'</p>'+(d.hash?btn('download', 'Herunterladen',d.n)+(d.write?btn('syncMove','Umbenennen',d.n)+btn('trash','Archivieren',d.n):''):'Archiviert')+'<details><summary>Versionen</summary>'+p.docs.filter(x=>x.name===d.name&&x.hash).reverse().map(x=>'<p>'+stamp(x.zeit)+' · '+esc(x.wer)+' '+btn('download','Original',x.n)+(d.write&&d.n!==x.n?btn('recover','Als neue Version übernehmen',x.n):'')+'</p>').join('')+'</details></section>').join('')
 }
+function interruption(t){
+ const end=t.endDate??t.date
+ const pause=t.breakMinutes===0?'keine Pause':t.breakMinutes+' min Pause'+(t.breakDate&&t.breakStartUtc?' ab '+t.breakDate+' '+t.breakStartUtc+' UTC':' · Pausenlage unbekannt')
+ return t.date+' '+t.startUtc+' – '+end+' '+t.endUtc+' UTC · '+(t.quantity+t.breakMinutes)+' min brutto · '+pause+' · '+t.quantity+' min netto'
+}
 function questionCard(x,i){
  const d=x.result.payload,o=d.observation,c=x.cde||{},items=d.schedule?.entries||[],tasks=Object.entries(c.summen||{})
  const source=p.site.find(e=>e.manifest.request.operationId===x.request.operationId)
@@ -134,7 +139,7 @@ function questionCard(x,i){
  const summary=tasks.map(([task,t],n)=>check('task'+i,n,task+' · '+t.milli/1000+' '+t.unit+' · '+t.min+' min Unterbrechung · '+t.nacharbeit+' Nacharbeiten',false)).join('')
  return '<hr><h3>'+esc(d.drawing)+' · Raum '+esc(o.room)+' · '+esc(c.status||'offen')+'</h3><p>'+esc(x.request.release.issue)+' · '+esc(x.request.revisionId)+'</p><small>'+esc(x.request.operationId)+' · '+esc(source?.hash)+'</small><p>Aufnahme '+esc(o.id)+' · '+esc(o.author)+' · '+esc(o.at)+'</p><small>'+esc(o.photo)+'</small><p>'+esc(o.question)+'</p>'+
  (c.grund?'<p>Korrektur zu Nr. '+(c.vorgaenger+1)+' · '+esc(c.grund)+'</p>':'')+
- items.map(t=>'<section><b>'+esc(t.taskId)+' · '+esc(labels[t.kind])+' · '+esc(t.date)+'</b><p>'+esc(t.description)+' · '+esc(t.quantity)+' '+esc(t.unit)+'</p><p>'+esc(t.kind==='interruption'?t.startUtc+' – '+t.endUtc+' UTC · Pause '+t.breakMinutes+' min':t.kind==='work'?'Aufmaß '+t.measurement:'')+'</p><small>Eintrag '+esc(t.entryId)+' · Version '+esc(t.versionId)+' · '+esc(t.recordedAt)+'</small></section>').join('')+
+ items.map(t=>'<section><b>'+esc(t.taskId)+' · '+esc(labels[t.kind])+' · '+esc(t.date)+'</b><p>'+esc(t.description)+' · '+esc(t.quantity)+' '+esc(t.unit)+'</p><p>'+esc(t.kind==='interruption'?interruption(t):t.kind==='work'?'Aufmaß '+t.measurement:'')+'</p><small>Eintrag '+esc(t.entryId)+' · Version '+esc(t.versionId)+' · '+esc(t.recordedAt)+'</small></section>').join('')+
  '<details><summary>Prüfverlauf Nr. '+(i+1)+'</summary>'+ (c.verlauf||[]).map(e=>'<p>'+stamp(e.zeit)+' · '+esc(e.aktion)+' '+esc(e.entscheidung)+' '+esc(e.text)+' '+esc(e.hash)+'</p>').join('')+'</details>'+
  (blocked?'<p>'+esc(blocked)+'</p>':'<label>Antwort oder Korrekturbedarf<textarea id="a'+i+'">'+esc(x.antwort?.text)+'</textarea></label>'+
  (items.length?'<p>Vorgang und Einheit mit dem Terminplan abgleichen. Eine Prüfung ändert keinen Termin.</p>'+summary+'<select aria-label="Prüfergebnis" id="decision'+i+'"><option>offen</option><option>zurückgegeben</option><option>geprüft</option></select>':'')+

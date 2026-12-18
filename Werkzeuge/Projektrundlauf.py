@@ -1,4 +1,5 @@
 """Lokaler Integrationstest mit rein synthetischem Format-2-Projekt. Keine Übertragung."""
+import datetime
 import hashlib
 import json
 import os
@@ -179,9 +180,13 @@ def run(root):
         at = json.loads(source["manifest"])["fetchedAt"]
         ob = payload["observation"]
         ob.update(author="Team", at=at, photo="sha256:" + digest(img), note="Intern")
+        # Vor 09:30 UTC liegt die letzte vollständig erfasste Tagschicht am Vortag.
+        day = datetime.date.fromisoformat(at[:10])
+        if at[11:16] < "09:30":
+            day -= datetime.timedelta(days=1)
         def line(n, kind, amount, unit):
             return dict(entryId=str(n)*32, versionId=str(n+3)*32, taskId="V1",
-                        observationId=ob["id"], date=at[:10], kind=kind, description="Wand",
+                        observationId=ob["id"], date=day.isoformat(), kind=kind, description="Wand",
                         quantity=amount, unit=unit, photoHash=ob["photo"], recordedAt=at,
                         startUtc="08:00", endUtc="09:30", breakMinutes=10, measurement="2 x 3,25")
         work = line(1, "work", 6.5, "m²")
@@ -215,6 +220,26 @@ def run(root):
         api("antwortdatei", i=2, deny=True)
         api("terminbeleg", i=2, deny=True)
         print("SITE · 6,5 m² und 80 Minuten, Korrektur, Entzug OK")
+        assert not {"endDate", "breakDate", "breakStartUtc"}.intersection(evidence["schedule"]["entries"][1])
+        time.sleep(1.05)
+        _, night_order = issue(transfer=True)
+        night = reply(night_order)
+        night_payload = night["result"]["payload"]
+        night_payload["observation"].update(ob, id="Nacht-1")
+        shift = line(3, "interruption", 90, "min")
+        shift.update(observationId="Nacht-1", date="2026-12-16", startUtc="23:30",
+                     endDate="2026-12-17", endUtc="01:15", breakMinutes=15,
+                     breakDate="2026-12-17", breakStartUtc="00:15",
+                     recordedAt="2026-12-17 01:15:00", measurement="")
+        night_payload["schedule"] = dict(schemaVersion="kionov.site-schedule/1", entries=[shift])
+        api("frage", antwort=night)
+        totals = api("sicht")["fragen"][3]["cde"]["summen"]
+        assert totals["V1"]["min"] == 90
+        api("antwort", i=3, text="Nachtpause geprüft", entscheidung="geprüft", zuordnung=totals)
+        assert api("antwortdatei", i=3)["result"] == night["result"]
+        exported = api("terminbeleg", i=3)["result"]["payload"]["schedule"]["entries"][0]
+        assert exported == {k: v for k, v in shift.items() if k != "measurement"}
+        print("Nachtbeleg · 105 − 15 = 90 min, Pausenbeginn und Endtag erhalten")
         sync("A")
         local = root / "A/Arbeit/Statik/Tagebuch.txt"
         local.parent.mkdir(exist_ok=True)
