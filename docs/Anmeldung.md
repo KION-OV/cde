@@ -45,7 +45,7 @@ Die Leitung sieht alle Projekte ihres Büros. In anderen Büros gilt nur die per
 
 **Büroübersicht aktualisieren** zeigt und exportiert einen Datenstand mit Projektversionen und Herkunft. Je Soll-Lieferung zählt der aktuell gültige Stand pro Zweck einmal. Jeder Empfänger je Paket zählt einmal ab Paketanlage. Erst die ausdrückliche Bestätigung schließt den Vorgang ab. Ausstehende Bereitstellungen zählen damit zu den offenen Vorgängen.
 
-Die Trennung erfolgt im Projektdienst innerhalb derselben Datenbank. Betreiber mit eigenständiger Infrastruktur oder getrennten Sicherungen benötigen eigene Installationen. CORE-Büromitgliedschaften werden nicht übernommen.
+Die Trennung erfolgt im Projektdienst innerhalb derselben Datenbank. Betreiber mit eigenständiger Infrastruktur oder getrennten Sicherungen benötigen eigene Installationen. Der [lokale Büroabgleich](Betrieb.md) verarbeitet ausdrücklich bestätigte CORE-Zuordnungen.
 
 Innerhalb einer Installation je Person und Firma einen namentlichen Eintrag verwenden. Bei einem Rollenwechsel zuerst den alten Zugang entziehen und dann einen neuen Eintrag mit der neuen Rolle anlegen. So bleibt der frühere Eintrag mit allen Lieferungen und Prüfungen erhalten. Eine eigene unter derselben KIONOV-Kennung gelieferte Revision kann auch nach Rollenwechsel nicht freigegeben werden. Für den Entzug einzelner Ordnerrechte die Häkchen entfernen und speichern. Die alte Sitzung verliert den Projektzugriff, nach Neuanmeldung gelten die verbleibenden Rechte mit neuem Sync-Ordner.
 

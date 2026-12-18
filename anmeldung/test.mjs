@@ -115,7 +115,14 @@ try{
  assert.equal((await call('/api',null,{op:'sicht',id:1,z:0},view)).code,401)
  assert.equal((await sync(view)).code,401)
  assert.equal((await sync(view,1,'datei')).code,403)
- await mutate('sperren',{f:1})
+ const change={stand:0,buero:1,grund:'Austritt',firma:'Test',users:[{id:'42345d22-12ac-496e-baaa-aaaaaaaaaaaa',role:'employee',status:'inactive',wer:code}]}
+ const preview=await post(admin,'coreAnwenden',change)
+ assert.equal(preview.data.vorschau.entzug.length,1)
+ assert.equal((await post(admin,'coreAnwenden',{...change,pruefung:preview.data.pruefung})).code,200)
+ assert.equal((await post(admin,'verbinden',{f:1,person:code,version:(await post(admin,'sicht')).data.version})).code,409)
+ const undo={stand:1,buero:1,grund:'Korrektur'}
+ const back=await post(admin,'coreZurueck',undo)
+ assert.equal((await post(admin,'coreZurueck',{...undo,pruefung:back.data.pruefung})).code,200)
  assert.equal((await post(admin,'sicht')).data.verantwortung,0)
  assert.deepEqual((await post(first,'liste')).data.projekte,[[2,'Eigenes Projekt']])
  assert.equal((await sync(view,0,'liste')).code,401)

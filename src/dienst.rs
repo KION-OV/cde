@@ -17,6 +17,8 @@ use std::{
     sync::atomic::AtomicBool,
     time::Duration,
 };
+#[path = "betrieb.rs"]
+mod betrieb;
 type R<T> = Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -83,7 +85,8 @@ CREATE TABLE IF NOT EXISTS projekt(id INTEGER PRIMARY KEY, version INTEGER NOT N
 CREATE TABLE IF NOT EXISTS rollenhistorie(projekt INTEGER NOT NULL,wer INTEGER NOT NULL,person TEXT NOT NULL,PRIMARY KEY(projekt,wer));
 CREATE TABLE IF NOT EXISTS bindung(projekt INTEGER NOT NULL,wer INTEGER NOT NULL,person TEXT NOT NULL,generation TEXT NOT NULL,PRIMARY KEY(projekt,wer),UNIQUE(projekt,person));
 CREATE TABLE IF NOT EXISTS einladung(n INTEGER PRIMARY KEY AUTOINCREMENT,projekt INTEGER NOT NULL,wer INTEGER NOT NULL,person TEXT NOT NULL,bis INTEGER NOT NULL,UNIQUE(projekt,wer),UNIQUE(projekt,person));
-CREATE TABLE IF NOT EXISTS zugang(projekt INTEGER, wer INTEGER, digest TEXT UNIQUE, PRIMARY KEY(projekt,wer));").map_err(err)
+CREATE TABLE IF NOT EXISTS zugang(projekt INTEGER, wer INTEGER, digest TEXT UNIQUE, PRIMARY KEY(projekt,wer));").map_err(err)?;
+    betrieb::schema(db)
 }
 fn bestand(db: &Connection, admin: &str) -> R<()> {
     let tx = db.unchecked_transaction().map_err(err)?;
@@ -411,6 +414,7 @@ impl Projekt {
             }
             "einladen" | "verbinden" if online && a == 0 && f > 0 && f < r.firmen.len() => {
                 let person = feld(q, "person")?;
+                betrieb::erlaubt(db, id, person)?;
                 need(kennung(person), "Vollständige KIONOV-Kennung erforderlich")?;
                 let existing: usize = db
                     .query_row(
@@ -520,6 +524,7 @@ impl Projekt {
                     self.verantwortung = 0;
                 }
                 if op == "key" {
+                    betrieb::erlaubt(db, id, &format!("lokal/{id}/{f}"))?;
                     let t = token(db)?;
                     db.execute(
                         "INSERT INTO zugang VALUES(?,?,?)",
@@ -1079,6 +1084,9 @@ fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
         )?;
         return Ok(json!({}));
     }
+    if matches!(op, "coreStand" | "coreAnwenden" | "coreZurueck") {
+        return betrieb::core(db, oid.ok_or("Büroleitung erforderlich")?, &digest, q);
+    }
     if op == "bilanz" {
         return bilanz(db, oid.ok_or("Büroleitung erforderlich")?);
     }
@@ -1109,7 +1117,7 @@ fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
             json!({"admin":own.is_some(),"anlage":!online&&digest==admin,"buero":office,"kontext":kontext,"projekte":items}),
         );
     }
-    if let Some(buero) = oid.filter(|_| matches!(op, "neu" | "restore")) {
+    if let Some(buero) = oid.filter(|_| matches!(op, "neu" | "restore" | "archivPruefen")) {
         need(
             q.get("buero").is_none() || q["buero"] == buero,
             "Fremdes Büro",
@@ -1123,16 +1131,20 @@ fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
                 ..Default::default()
             }
         } else {
-            need(
-                q["archiv"]["format"] == "cde.archive/1",
-                "Archivformat falsch",
-            )?;
-            let data = q["archiv"]["data"].as_str().ok_or("Archiv fehlt")?;
-            need(
-                hash(data.as_bytes()) == q["archiv"]["hash"],
-                "Archivprüfwert weicht ab",
-            )?;
-            let mut p: Projekt = serde_json::from_str(data).map_err(err)?;
+            let mut p = betrieb::import(&q["archiv"])?;
+            if op == "archivPruefen" {
+                return Ok(
+                    json!({"index":betrieb::export(&p)?["index"],"name":p.name,"hash":q["archiv"]["hash"]}),
+                );
+            }
+            p.bindung = None;
+            p.entwurf = None;
+            p.vorher = None;
+            for f in p.r.firmen.iter_mut().skip(1) {
+                f.ordner.clear();
+                f.empfang = false;
+            }
+            p.r.rechte_version += 1;
             for e in &mut p.site {
                 sperre(e, "Wiederhergestelltes Projekt")
             }
@@ -1141,7 +1153,7 @@ fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
         };
         p.verantwortung = 0;
         p.journal
-            .push(json!({"op":op,"zeit":jetzt(),"wer":0,"buero":buero,"person":person}));
+            .push(json!({"op":op,"zeit":jetzt(),"wer":0,"buero":buero,"person":person,"archivHash":q["archiv"]["hash"]}));
         let data = serde_json::to_vec(&p).map_err(err)?;
         let tx = db.transaction().map_err(err)?;
         tx.execute("INSERT INTO projekt(version,data) VALUES(1,?)", [data])
@@ -1214,6 +1226,32 @@ fn api(db: &mut Connection, admin: &str, key: &str, q: &V) -> R<V> {
         zugang(&tx, key, id)?
     };
     let (version, mut p) = lesen(&tx, id)?;
+    let frozen: Option<String> = tx
+        .query_row(
+            "SELECT digest FROM abschluss WHERE projekt=?",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    if let Some(ref digest) = frozen {
+        need(
+            chef && matches!(
+                op,
+                "sicht" | "archiv" | "datei" | "link" | "qr" | "beleg" | "syncGet"
+            ),
+            "Abgeschlossen. Für Änderungen eine geprüfte Kopie anlegen.",
+        )?;
+        need(
+            hash(&serde_json::to_vec(&p).map_err(err)?) == *digest,
+            "Abschlussprüfwert weicht ab",
+        )?;
+    }
+    if chef && op == "abschliessen" {
+        let out = betrieb::schliessen(&tx, id, version, &mut p, q, &digest)?;
+        tx.commit().map_err(err)?;
+        return Ok(out);
+    }
     let j = val(q, "j").unwrap_or(usize::MAX);
     let r = &p.r;
     match op {
@@ -1255,6 +1293,7 @@ if r.sichtbar(a,j,0)&&p.publiziert(a,j,0){Some(json!({"datum":r.rev[j].zeit,"bla
         }
         "sicht" => {
             let mut result = p.ansicht(id, a, z, version);
+            result["abschluss"] = json!(frozen);
             if chef && online {
                 let mut stmt = tx
                     .prepare("SELECT wer,person FROM bindung WHERE projekt=?")
@@ -1307,10 +1346,7 @@ if r.sichtbar(a,j,0)&&p.publiziert(a,j,0){Some(json!({"datum":r.rev[j].zeit,"bla
             need(text.len() <= 53, "Kürzere CDE_URL verwenden")?;
             return Ok(json!({"matrix":qr::code(&text)}));
         }
-        "archiv" if chef => {
-            let data = serde_json::to_string(&p).map_err(err)?;
-            return Ok(json!({"format":"cde.archive/1","hash":hash(data.as_bytes()),"data":data}));
-        }
+        "archiv" if chef => return betrieb::export(&p),
         _ => {}
     }
     need(
@@ -1714,14 +1750,64 @@ fn gemeinsamer_planlauf() -> R<()> {
         .as_array()
         .unwrap()
         .is_empty());
+    let pending = call(&mut db, root, json!({"op":"archiv"}))?;
+    assert!(call(
+        &mut db,
+        root,
+        json!({"op":"abschliessen","grund":"Prüfung","hash":pending["hash"]})
+    )
+    .is_err());
     for op in ["abruf", "bestaetigen"] {
         call(&mut db, &keys[1], json!({"op":op,"k":0,"f":2}))?;
     }
-    let archiv = call(&mut db, root, json!({"op":"archiv"}))?;
+    for i in 1..6 {
+        call(
+            &mut db,
+            root,
+            json!({"op":"blatt","nr":format!("S-{i}"),"ordner":"Statik"}),
+        )?;
+        call(
+            &mut db,
+            root,
+            json!({"op":"upload","i":i,"datei":format!("S-{i}.pdf"),"label":"A","bytes":format!("12{i:02x}")}),
+        )?;
+        call(
+            &mut db,
+            &keys[0],
+            json!({"op":"entscheid","j":i,"aktion":"Freigeben"}),
+        )?;
+    }
+    let mut q = json!({"op":"coreAnwenden","buero":1,"stand":0,"firma":"West","grund":"Austritt","users":[{"id":"42811aab-425a-46c5-9296-c165cddb846d","role":"employee","wer":"lokal/1/2","status":"inactive"}]});
+    let preview = call(&mut db, root, q.clone())?;
+    assert_eq!(preview["vorschau"]["entzug"].as_array().unwrap().len(), 1);
+    call(&mut db, &keys[1], json!({"op":"sicht"}))?;
+    q["pruefung"] = preview["pruefung"].clone();
+    call(&mut db, root, q.clone())?;
+    assert!(call(&mut db, root, q).is_err());
+    assert!(call(&mut db, root, json!({"op":"key","f":2})).is_err());
+    let mut undo = json!({"op":"coreZurueck","buero":1,"stand":1,"grund":"Korrektur"});
+    undo["pruefung"] = call(&mut db, root, undo.clone())?["pruefung"].clone();
+    call(&mut db, root, undo)?;
+    assert!(call(&mut db, &keys[1], json!({"op":"sicht"})).is_err());
+    let before = call(&mut db, root, json!({"op":"archiv"}))?;
+    let archiv = call(
+        &mut db,
+        root,
+        json!({"op":"abschliessen","hash":before["hash"],"grund":"Abgenommen"}),
+    )?;
+    assert_eq!(call(&mut db, root, json!({"op":"archiv"}))?, archiv);
+    assert!(db
+        .execute("UPDATE projekt SET version=99 WHERE id=1", [])
+        .is_err());
+    assert!(call(&mut db, &keys[0], json!({"op":"sicht"})).is_err());
+    assert_eq!(archiv["index"]["originale"].as_array().unwrap().len(), 6);
+    let mut bad = archiv.clone();
+    bad["index"]["originale"][0]["hash"] = json!("falsch");
+    assert!(betrieb::import(&bad).is_err());
     let report = api(&mut db, &admin, root, &json!({"op":"bilanz"}))?;
     assert_eq!(report["projekte"][0]["bestaetigt"], 1);
     assert_eq!(report["projekte"][0]["offen"], 0);
-    assert_eq!(report["projekte"][0]["freigaben"], json!([1, 0]));
+    assert_eq!(report["projekte"][0]["freigaben"], json!([6, 0]));
     let mut other = Connection::open_in_memory().map_err(err)?;
     init(&other)?;
     bestand(&other, &admin)?;
@@ -1731,7 +1817,18 @@ fn gemeinsamer_planlauf() -> R<()> {
         root,
         &json!({"op":"restore","archiv":archiv}),
     )?;
-    assert_eq!(lesen(&other, 1)?.1.r.status(0, 2), 4);
+    let copy = lesen(&other, 1)?.1;
+    assert_eq!(copy.r.status(0, 2), 4);
+    for o in archiv["index"]["originale"].as_array().unwrap() {
+        let j = copy
+            .r
+            .rev
+            .iter()
+            .position(|t| hash(&t.datei.0) == o["hash"])
+            .unwrap();
+        assert_eq!(copy.r.plan[copy.r.rev[j].blatt].gilt, [Some(j), None]);
+    }
+    assert!(copy.r.firmen.iter().skip(1).all(|f| f.ordner.is_empty()));
     Ok(())
 }
 

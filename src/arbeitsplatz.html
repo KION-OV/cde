@@ -58,10 +58,10 @@ function createOffice(){
  return '<section><h2>'+ (online?'Eigenes Büro eröffnen':'Weiteres unabhängiges Büro einrichten')+'</h2><p>'+(online?'Du leitest dieses Büro mit deinem angemeldeten Konto. Bestehende Projektrollen bleiben unverändert.':'Den neuen Leitungsschlüssel erhältst du einmalig. Bewahre ihn getrennt auf.')+'</p>'+field('newOffice','Büroname')+btn('bueroAnlegen','Büro anlegen')+'</section>'
 }
 function officePage(){
- const lead=project&&admin
+ const lead=project&&admin&&!p.abschluss
  return '<h1>'+esc(office.name)+' #'+office.id+'</h1><section>'+field('officeName','Büroname',office.name)+btn('bueroName','Büronamen speichern')+'</section>'+
  (lead?'<section><h2>Projekt #'+project+'</h2>'+field('titleEdit','Projektname',p.name)+btn('projektName','Projektnamen speichern')+'<p>Verantwortung für die Koordination im Projekt. Die Rolle und ihre Rechte bleiben bestehen.</p><select aria-label="Projektverantwortung" id="responsible">'+p.firmen.map((f,i)=>f.rolle<4?'<option value="'+i+'" '+(i===p.verantwortung?'selected':'')+'>'+esc(f.name)+' · '+roles[f.rolle]+'</option>':'').join('')+'</select>'+btn('verantwortung','Verantwortung zuweisen')+'</section>':'')+
- '<section>'+field('name','Projektname')+btn('neu','Projekt anlegen','',true)+'</section><section><h2>Archiv als neues Projekt öffnen</h2>'+field('restore','Archivdatei','','file')+btn('restore','Geprüfte Kopie anlegen')+'</section><section>'+btn('bilanz','Büroübersicht aktualisieren')+'<div id="report"></div></section>'+(install?createOffice():'')
+ '<section>'+field('name','Projektname')+btn('neu','Projekt anlegen','',true)+'</section><section><h2>Archiv als neues Projekt öffnen</h2>'+field('restore','Archivdatei','','file')+btn('archivPruefen','Inhalt prüfen')+'<div id="checked"></div>'+'</section><section>'+btn('bilanz','Büroübersicht aktualisieren')+'<div id="report"></div></section>'+ '<section><h2>CORE-Mitgliedschaften</h2>'+btn('coreStand','Büroabgleich öffnen')+'<div id="core"></div></section>'+(install?createOffice():'')
 }
 async function projects(id){
 const v=await api('liste');list=v.projekte;office=v.buero;orgs=v.kontext;install=v.anlage;admin=v.admin;snapshotRaw=null;project=list.some(([k])=>k===id)?id:list[0]?.[0]||0
@@ -83,6 +83,7 @@ $('purpose').selectedIndex=z
 $('nav').innerHTML=pages.map((t,i)=>admin||i===0||i===4||(i===7&&p.rolle<4)||(i===1&&p.rolle<4)?'<button data-op="tab" data-n="'+i+'" class="'+(tab===i?'active':'')+'">'+t+'</button>':'').join('')+(office?'<hr>'+btn('projects','Mein Büro und Projekte'):'')
 $('side').innerHTML=''
 if(!project||tab===8){$('main').innerHTML=officePage();return}
+if(p.abschluss){$('main').innerHTML='<h1>'+esc(p.name)+'</h1>'+archive();$('nav').innerHTML=btn('projects','Mein Büro und Projekte');return}
 const b=blatt(),r=rev()
 $('main').innerHTML='<small>'+esc(p.name)+' / '+esc($('purpose').value)+'</small><h1>'+pages[tab]+'</h1>'+[register,review,rights,draft,issues,exchange,archive,documents][tab]()
 $('side').innerHTML='<small>AUSWAHL</small><h2>'+esc(b?b.nr+' · '+b.titel:'Keine Auswahl')+'</h2><p>'+esc(r?'Revision '+r.label+' · '+r.datei:'')+'</p><small>'+esc(r?.hash)+'</small><p>'+esc(r?.quelle?.revision||'PLAN-Bezug offen')+'</p><hr><h2 class="accent">✧ Astra</h2><small>'+(p.ki?'Lokales KI-Modell · '+esc(p.modell)+' · Aufruf nur auf Wunsch':'Lokale Regeln · kein KI-Modell')+'</small><p>'+esc(admin?(p.entwurf?.offen.join(' · ')||'Auswahl und Berechtigungen im Verteiler prüfen.'):roles[p.rolle]+' · '+p.wer)+'</p>'+(admin?btn('tab','Verteiler vorbereiten',3):'')+(p.ki?'<div id="chat"></div><p><textarea id="question" placeholder="Was möchtest du klären oder vorbereiten?"></textarea></p>'+btn('astra','Astra fragen')+btn('freshAI','Neues Gespräch')+'<div id="proposal"></div>':'')
@@ -125,7 +126,45 @@ function documents(){
 let latest=new Map(p.docs.map(d=>[d.name,d]))
 return '<section><h2>Arbeitsordner · Projekt '+project+'</h2><p>Arbeitsdateien werden getrennt von freigegebenen Plänen geführt. Lokaler Ordner <b>Arbeit</b> · <a href="/sync.ps1" download="KIONOV-Sync.ps1">Windows-Synchronisation</a></p>'+(p.rolle<2?field('folder','Ordner oder Unterordner',blatt()?.ordner)+field('workfile','Datei','','file')+btn('work','Version hochladen','',true):'')+'</section>'+Array.from(latest.values(),d=>'<section><h3>'+esc(d.name)+'</h3><p>'+esc(d.wer)+' · '+stamp(d.zeit)+'</p>'+(d.hash?btn('download', 'Herunterladen',d.n)+(d.write?btn('syncMove','Umbenennen',d.n)+btn('trash','Archivieren',d.n):''):'Archiviert')+'<details><summary>Versionen</summary>'+p.docs.filter(x=>x.name===d.name&&x.hash).reverse().map(x=>'<p>'+stamp(x.zeit)+' · '+esc(x.wer)+' '+btn('download','Original',x.n)+(d.write&&d.n!==x.n?btn('recover','Als neue Version übernehmen',x.n):'')+'</p>').join('')+'</details></section>').join('')
 }
-function archive(){return '<section><h2>Projektabschluss</h2><p>Enthält alle Originale, Quellbezüge, Entscheidungen, Fragen und Belege. Zugangsschlüssel bleiben getrennt.</p>'+btn('archiv','Archiv sichern','',true)+'</section><section><h2>Verlauf</h2>'+p.journal.map(e=>'<p>'+stamp(e.zeit)+' · '+esc(p.firmen[e.wer]?.name)+' · '+esc(e.op)+'</p>').join('')+'</section>'}
+function inventory(x){
+ const t=x.index
+ return '<p>'+esc(x.name)+' · '+t.originale.length+' Originale · '+t.entscheidungen+' Entscheidungen · '+t.pakete+' Pakete · '+t.offen+' Bestätigungen offen</p><small>'+esc(x.hash)+'</small>'+t.originale.map(o=>'<p>'+esc(o.nr)+' · '+esc(o.revision)+' · '+esc(o.datei)+' · '+o.bytes+' Bytes '+(o.ausfuehrung?' · Ausführung':'')+(o.fachpruefung?' · Fachprüfung':'')+'<br><small>'+esc(o.hash)+'</small></p>').join('')
+}
+function archive(){return '<section><h2>'+(p.abschluss?'Unveränderlich abgeschlossen':'Projektabschluss')+'</h2><p>'+esc(p.abschluss||'Beim Abschluss enden alle Firmenzugänge, Einladungen und SITE-Übertragungen. Kopien auf Geräten separat sperren. Weiterarbeit über eine Archivkopie.')+'</p>'+btn('archiv','Archiv sichern','',true)+btn('inventar','Originale und Freigaben prüfen')+'<div id="inventory"></div></section><section><h2>Verlauf</h2>'+p.journal.map(e=>'<p>'+stamp(e.zeit)+' · '+esc(p.firmen[e.wer]?.name)+' · '+esc(e.op)+' '+esc(e.grund||e.archivHash)+'</p>').join('')+'</section>'}
+function coreForm(x){
+ const a=x.aktuell
+ return '<p>Stand '+a.stand+' · CORE-Benutzerliste mit allen Statuswerten auswählen. Büro und Identitäten anhand der Quelle prüfen. CORE-Rollen verleihen keine Rechte.</p>'+field('company','CORE-Büro-ID',a.firma)+field('users','users.json','','file')+btn('lesenCore','Liste einlesen')+'<div id="members"></div>'+field('reason','Grund oder Nachweis')+btn('coreAnwenden','Änderungen prüfen')+(a.aktion==='coreAnwenden'?btn('coreZurueck','Letzten Abgleich zurücknehmen und prüfen'):'')+'<div id="preview"></div><details><summary>Zuordnungen und Verlauf</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(JSON.stringify([a.zuordnung,x.verlauf],null,2))+'</pre></details>'+btn('audit','Verlauf herunterladen')
+}
+async function coreAction(op){
+ const box=$('core')
+ if(op==='coreStand'){const x=await api(op);box.innerHTML=coreForm(x);box.state=x;return}
+ const x=box.state
+ if(op==='audit')return save('CORE-'+office.id+'.json',x.verlauf)
+ if(op==='lesenCore'){
+ box.users=null;$('members').replaceChildren();$('preview').replaceChildren()
+ const raw=await file('users').text(),v=JSON.parse(raw),u=Array.isArray(v)?v:v.users
+ if(!Array.isArray(u)||!u.length||(!Array.isArray(v)&&v.pagination?.total!==u.length)||new Set(u.map(t=>t.id.toLowerCase())).size!==u.length)throw Error('Vollständige Liste ohne doppelte IDs wählen')
+ box.source=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))),n=>n.toString(16).padStart(2,'0')).join('')
+ const map=x.aktuell.zuordnung
+ const missing=Object.keys(map).filter(k=>!u.some(t=>t.id.toLowerCase()===k))
+ $('members').innerHTML=(missing.length?'<p>Fehlt in der Liste, bleibt unverändert · '+esc(missing.join(', '))+'</p>':'')+u.map((t,i)=>{
+ const prev=map[t.id.toLowerCase()]
+ return '<hr><p>'+esc([t.first_name,t.last_name,t.id,t.role,t.status].join(' · '))+'</p><select aria-label="Zugang zuordnen" id="member'+i+'"><option value="">Unverändert lassen</option>'+(prev?'<option selected value="'+esc(prev.wer)+'">'+esc(prev.status+' → '+t.status+' · '+prev.wer)+'</option>':x.zugang.map(a=>'<option value="'+esc(a.wer)+'">'+esc(a.projekt+' #'+a.id+' · '+a.name+' · '+a.wer)+'</option>').join(''))+'</select>'
+ }).join('')
+ box.users=u;return
+ }
+ if(op==='coreBestaetigen'){
+ if(!box.proposal||!confirm('Geprüfte Änderungen speichern und aufgeführte Zugänge entziehen? Entzogene Rechte müssen auch nach Rücknahme neu vergeben werden.'))return
+ const q=box.proposal
+ await api(q.op,q);await projects(project);tab=8;render();await coreAction('coreStand');notice('Abgleich protokolliert');return
+ }
+ box.proposal=null;$('preview').replaceChildren()
+ const q={op,stand:x.aktuell.stand,buero:office.id,grund:text('reason'),firma:text('company'),quelle:box.source,users:op==='coreZurueck'?[]:(box.users||[]).map(({id,status,role},i)=>({id,status,role,wer:text('member'+i)})).filter(t=>t.wer)}
+ const result=await api(op,q)
+ if(!box.isConnected)return
+ box.proposal={...q,pruefung:result.pruefung}
+ $('preview').innerHTML='<p>'+result.vorschau.entzug.length+' Zugänge werden entzogen. Es werden keine neuen Rechte erteilt.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(JSON.stringify(result.vorschau,null,2))+'</pre>'+btn('coreBestaetigen','Geprüfte Änderungen bestätigen')
+}
 function showAI(){
  if(!$('proposal'))return
  $('chat').innerHTML=dialogAI.map(d=>'<p><strong>Du</strong> · '+esc(d.frage)+'</p><p><strong>Astra</strong> · '+esc(d.antwort.text)+'</p>').join('')
@@ -157,6 +196,22 @@ if(op==='logout'){
  dirty=false
  if(online)await loginCall('/logout')
  location.replace('/');return
+}
+if(['coreStand','coreAnwenden','coreZurueck','lesenCore','audit','coreBestaetigen'].includes(op))return coreAction(op)
+if(op==='archivPruefen'){
+ const el=$('checked');el.replaceChildren()
+ const archiv=JSON.parse(await file('restore').text())
+ const x=await api(op,{archiv,buero:office.id})
+ el.source=archiv;el.innerHTML=inventory(x)+btn('restore','Kopie ohne Zugänge anlegen');return
+}
+if(op==='inventar'){
+ const x=await api('archiv'),el=$('inventory')
+ el.digest=x.hash;el.innerHTML=inventory(x)+(!p.abschluss&&!x.index.offen?field('closeReason','Abschlussvermerk')+btn('abschliessen','Endgültig abschließen'):'');return
+}
+if(op==='abschliessen'){
+ if(!confirm('Projekt endgültig gegen Änderungen sperren und alle Projektzugänge außer der Leitung beenden?'))return
+ const x=await api(op,{grund:text('closeReason'),hash:$('inventory').digest})
+ save('Abschluss-'+project+'.json',x);await refresh();return
 }
 if(op==='bueroAnlegen'){
  const name=text('newOffice').trim()
@@ -237,7 +292,7 @@ if(op==='verbinden'){
 if(op==='reload'){if(guard()){const oldTab=tab;await projects(project);tab=oldTab;render()}return}
 if(op==='projects'||op==='tab'){if(guard()){tab=op==='projects'?8:+n;render()}return}
 if(op==='choose'||op==='revision'){if(!guard())return;if(op==='choose'){selected=+n;revision=blatt().rev.at(-1)?.id??-1;tab=0}else revision=+n;render();return}
-if(op==='neu'||op==='restore'){const x=await api(op,op==='neu'?{buero:office.id,name:text('name')}:{buero:office.id,archiv:JSON.parse(await file('restore').text())});await projects(x.id);return}
+if(op==='neu'||op==='restore'){const x=await api(op,op==='neu'?{buero:office.id,name:text('name')}:{buero:office.id,archiv:$('checked').source});await projects(x.id);return}
 if(op==='preview'||op==='compare')return viewer(op==='compare')
 if(op==='file'||op==='view'){let {bytes,...v}=await api('datei',{j});if(op==='file')download(v.datei,blob(bytes),'application/octet-stream');else save(v.datei+'.json',v);return}
 if(op==='qr'){
@@ -340,13 +395,13 @@ function run(promise){promise.catch(e=>{notice(e.message,true);if($('dialog').op
 $('enter').onsubmit=e=>{e.preventDefault();key=text('key');$('key').value='';run(projects(Number(location.hash.slice(1).split('/')[0])||0))}
 document.onclick=e=>{const b=e.target.closest('button[data-op]'),tr=e.target.closest('tr[data-i]');if(b){b.disabled=true;run(act(b.dataset.op,b.dataset.n).finally(()=>b.disabled=false))}else if(tr)run(act('choose',tr.dataset.i))}
 document.onchange=e=>{if(e.target.id==='projects'){if(guard())run(projects(num('projects')));else e.target.value=project}if(e.target.id==='purpose'){if(guard()){z=e.target.selectedIndex;resetAI();run(refresh())}else e.target.selectedIndex=z}}
-document.oninput=e=>{if(e.target.id==='snapshot'){snapshotRaw=null;$('transfer').checked=false}if(e.target.id==='target')$('transfer').checked=false;if(e.target.id==='search'){if(tab!==0){if(!guard())return;const t=text('search');tab=0;render();$('search').focus();$('search').value=t}for(const tr of document.querySelectorAll('tr[data-i]'))tr.hidden=!tr.textContent.toLowerCase().includes(text('search').toLowerCase())}else if(e.target.closest('main'))dirty=true}
+document.oninput=e=>{if(e.target.closest('#core')){$('core').proposal=null;$('preview')?.replaceChildren();if(e.target.id==='users'){$('members').replaceChildren();$('core').users=null}}if(e.target.id==='restore')$('checked').replaceChildren();if(e.target.id==='snapshot'){snapshotRaw=null;$('transfer').checked=false}if(e.target.id==='target')$('transfer').checked=false;if(e.target.id==='search'){if(tab!==0){if(!guard())return;const t=text('search');tab=0;render();$('search').focus();$('search').value=t}for(const tr of document.querySelectorAll('tr[data-i]'))tr.hidden=!tr.textContent.toLowerCase().includes(text('search').toLowerCase())}else if(e.target.closest('main'))dirty=true}
 document.onkeydown=e=>{if(e.ctrlKey&&e.key==='k'&&$('search')){e.preventDefault();$('search').focus()}if(e.key==='Escape'&&$('search')){$('search').value='';for(const tr of document.querySelectorAll('tr[data-i]'))tr.hidden=false}if(e.key==='Enter'&&e.target.matches('tr[data-i]'))e.target.click();if(e.key==='ArrowDown'&&e.target.id==='search')document.querySelector('tr[data-i]:not([hidden])')?.focus()}
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}}
 if(online){
  run(startLogin())
  setInterval(async()=>{
-  if(!identity||!project)return
+  if(!identity||!project||p.abschluss)return
   try{
    const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'profil',id:project,z:0})})
    if(!r.ok){dirty=false;location.replace('/')}
