@@ -1,5 +1,7 @@
 # KIONOV.cde
 
+[PLAN-Modell in 3D öffnen, schneiden und messen](docs/Ansicht3D.md)
+
 **Gemeinsamer Projektraum** · Entwicklungsstand 0.1.0
 
 [Online-Zugriff für VIEW](docs/Anmeldung.md#view-online) · [KIONOV-Anmeldung](docs/Anmeldung.md) · [Online bereitstellen und lokale Ordner synchronisieren](docs/Online.md) · [SITE-Übertragung und Entzug](docs/SITE.md)
