@@ -63,4 +63,8 @@ cargo run --locked -- --grat
 
 Die [Entwicklungsanleitung](docs/Entwicklung.md) beschreibt die Codebereiche, den optionalen Windows-Build und die Testdaten. [Design.html](docs/Design.html) nach dem Klonen direkt im Browser öffnen. Die Galerie enthält den laufenden Arbeitsplatz und 6 Entwurfsansichten. Die Anzeige auf GitHub funktioniert über [Design.md](docs/Design.md).
 
-Der [Quellcode von KIONOV.cde](https://github.com/KION-OV/cde) ist öffentlich. Die [gemeinsame 3D-Engine](https://github.com/KION-OV/ansicht3d) steht unter [AGPL-3.0-only](module/ansicht3d/LICENSE). Die mitgelieferten Schriften und Symbole behalten ihre jeweiligen [Lizenzhinweise](assets/).
+## Lizenz
+
+Für den [Quellcode von KIONOV.cde](https://github.com/KION-OV/cde) gilt die [GNU Affero General Public License](LICENSE) ausschließlich in Version 3 (`AGPL-3.0-only`). Die [gemeinsame 3D-Engine](https://github.com/KION-OV/ansicht3d) verwendet [dieselbe Lizenz](module/ansicht3d/LICENSE).
+
+Für die mitgelieferten Schriften [Inter](assets/Inter-Lizenz.txt) und [Montserrat](assets/Montserrat-Lizenz.txt) sowie die [Lucide-Symbole](assets/Lucide-Lizenz.txt) gelten die jeweils verlinkten Lizenzen. Weitere Abhängigkeiten behalten ihre eigenen Lizenzen.
